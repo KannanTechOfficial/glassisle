@@ -49,7 +49,8 @@ at another edge than the top. The keys on the screen and the FPS counter are onl
     <td width="50%"><img src="assets/screenshots/linux-light.webp" alt="The light mode on Linux"></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="assets/screenshots/linux-settings.webp" alt="The settings of the bar on Linux"></td>
+    <td><img src="assets/screenshots/linux-utility.webp" alt="The utility window on Linux: health, processor, memory, storage and network"></td>
+    <td><img src="assets/screenshots/linux-settings.webp" alt="The settings of the bar on Linux"></td>
   </tr>
 </table>
 
