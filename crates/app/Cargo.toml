@@ -39,7 +39,7 @@ core-drivers = { path = "../core-drivers" }
 core-widgets = { path = "../core-widgets" }
 core-color = { path = "../core-color" }
 sha2 = "0.11"
-base64 = "0.22"
+base64 = "0.23"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -51,8 +51,8 @@ directories.workspace = true
 [target.'cfg(windows)'.dependencies]
 # The versions Tauri uses, for settings of the browser engine it has no API for.
 webview2-com = "0.39"
-windows-numerics = "0.3"
-windows = { version = "0.62", features = [
+windows-numerics = "0.101"
+windows = { version = "0.101", features = [
     "Data_Xml_Dom",
     "Foundation",
     "UI_Notifications",
@@ -77,8 +77,8 @@ windows = { version = "0.62", features = [
 # The statistics on top of everything (src/hud/layer.rs), and the shortcut that Plasma keeps.
 smithay-client-toolkit = { version = "0.21", default-features = false }
 cosmic-text = "0.19"
-zbus = "5"
+zbus = "6"
 
 [target.'cfg(windows)'.dev-dependencies]
 # The test with real windows, on a desktop that is not shown (src/hud/window.rs).
-windows = { version = "0.62", features = ["Win32_System_ProcessStatus", "Win32_System_StationsAndDesktops"] }
+windows = { version = "0.101", features = ["Win32_System_ProcessStatus", "Win32_System_StationsAndDesktops"] }
