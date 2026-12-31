@@ -1,5 +1,9 @@
 //! Gives the program its icon, its manifest and what Explorer says about it.
 fn main() {
+    // Utility: on Linux there is nothing of that.
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_none() {
+        return;
+    }
     static_vcruntime::metabuild();
     println!("cargo:rerun-if-changed=res");
     println!("cargo:rerun-if-env-changed=UTILITY_EDITION");

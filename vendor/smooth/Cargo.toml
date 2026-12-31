@@ -68,3 +68,8 @@ opt-level = 1
 panic = "unwind"
 strip = false
 incremental = true
+
+# On Linux the processor paints every pixel: fast rather than small.
+[profile.linux]
+inherits = "release"
+opt-level = 3

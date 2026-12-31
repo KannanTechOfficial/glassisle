@@ -22,15 +22,19 @@ use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
+#[cfg(not(windows))]
+use smooth_platform::Result;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows::Win32::System::WinRT::*;
 
 /// Utility: tests come and go on threads of their own. When the last of them with COM ends, Windows unloads what the
 /// compositor comes from, and the next test would call into nothing. With this COM stays until the process ends.
-#[cfg(test)]
+#[cfg(all(test, windows))]
 pub fn com_stays() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| unsafe {
@@ -43,8 +47,11 @@ pub fn com_stays() {
 /// Utility: `desktop` paints a computer without a battery, `clock=h12` (or `h24`, or `auto` for what Windows has) the time
 /// that way, and `layers` has more islands.
 pub fn run(args: &[String]) -> Result<()> {
+    #[allow(unused_unsafe)]
     unsafe {
+        #[cfg(windows)]
         RoInitialize(RO_INIT_SINGLETHREADED)?;
+        #[cfg(windows)]
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
@@ -102,6 +109,7 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
+        #[cfg(windows)]
         if let Some(style) = [("switcher-flip", SwitchStyle::Flip), ("switcher-cover", SwitchStyle::Cover)].iter().find(|s| s.0 == name).map(|s| s.1) {
             return in_space(&gfx, &mut st, style, args, scale);
         }
@@ -171,6 +179,7 @@ pub fn run(args: &[String]) -> Result<()> {
 /// Utility: the switchers with a depth, as the compositor would show them, with painted windows.
 /// `[n=7] [size=1920x1080] [do=open|next|back|close|cancel|filter] [at=120] [noreflections]`: so many windows, and so many
 /// milliseconds after that has begun.
+#[cfg(windows)]
 fn in_space(gfx: &Rc<Gfx>, st: &mut State, style: SwitchStyle, args: &[String], scale: f32) -> Result<()> {
     use crate::views::switch3d::{self as look, Home, Plan, Room};
     use smooth_compose::space::{Cross, Deck, Want};
@@ -285,6 +294,7 @@ fn in_space(gfx: &Rc<Gfx>, st: &mut State, style: SwitchStyle, args: &[String], 
     os::image::save_png(std::path::Path::new(&out), &Pixels { w: w as u32, h: h as u32, bgra })
 }
 /// A window that nobody has open: a title, a list at the side and some boxes.
+#[cfg(windows)]
 fn sample(p: &mut Painter, st: &State, x: &os::wins::Win) {
     let i = x.hwnd as usize;
     let light = i.is_multiple_of(4);
@@ -1169,6 +1179,10 @@ pub fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 
 /// One view the way the compositor would show it.
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
+    view_at(p, st, ctx, w, r, None)
+}
+/// Utility: the same with the list in it scrolled that far. What can be clicked in the list is among the places then.
+pub fn view_at(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: Option<f32>) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
         let mut ui = Ui::new(p, st, ctx);
@@ -1209,11 +1223,16 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            let to = scrolled(r.h, h);
+            let to = scroll.map_or_else(|| scrolled(r.h, h), |s| s.min((h - r.h).max(0.0)));
+            let mut inside = vec![];
             p.inner(rect(r.x, r.y - to, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
+                if scroll.is_some() {
+                    o.sprites.iter().for_each(|s| draw_sprite(p, &st.pal, &s.draw, s.r));
+                    inside = o.spots;
+                }
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, st.pal.accent);
                 }
@@ -1223,6 +1242,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
             });
             scroll_bar(p, &out, to, st.pal.faint);
             p.unclip();
+            for mut s in inside {
+                let at = s.r.offset(r.x, r.y - to);
+                let (top, end) = (at.y.max(r.y), at.bottom().min(r.bottom()));
+                if end > top {
+                    s.r = rect(at.x, top, at.w, end - top);
+                    out.spots.push(s);
+                }
+            }
         }
     });
     out
@@ -1581,7 +1608,15 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.mode = Some(os::power::Mode::Balanced);
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
-    let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
+    let disk = |letter, label: &str, free, total, busy| os::stats::Disk {
+        letter,
+        #[cfg(not(windows))]
+        at: String::new(),
+        label: label.into(),
+        free: free * GB,
+        total: total * GB,
+        busy,
+    };
     st.stats = os::stats::Stats {
         cpu: 0.41,
         mem_used: 27 * GB,
@@ -1704,7 +1739,9 @@ mod tests {
     }
     #[test]
     fn the_power_button_leads_to_shutting_down() {
+        #[cfg(windows)]
         com_stays();
+        #[cfg(windows)]
         let _queue = unsafe {
             RoInitialize(RO_INIT_SINGLETHREADED).unwrap();
             CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }).unwrap()

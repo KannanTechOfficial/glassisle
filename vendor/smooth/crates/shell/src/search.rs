@@ -271,6 +271,7 @@ mod tests {
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
     }
+    #[cfg(windows)]
     #[test]
     fn everything_in_windows_can_be_found() {
         let mut st = state();
@@ -293,6 +294,7 @@ mod tests {
         assert!(results(&st, "winver").iter().any(|h| h.title == "winver.exe" && matches!(&h.act, Act::Launch(p) if p.contains(":\\"))));
         assert!(matches!(&results(&st, "%SystemRoot%")[0].act, Act::Url(p) if p.contains(":\\")));
     }
+    #[cfg(windows)]
     #[test]
     #[ignore = "reads the lists of this computer"]
     fn the_search_of_this_computer() {

@@ -153,3 +153,25 @@ SOFTWARE.
   it and is not linked with it. The method that picks an accent colour from the
   wallpaper in `frontend/src/components/widgets/useWallpaper.ts` is adapted from
   the `shapes` crate, used under the Apache License 2.0.
+
+## Fluent System Icons
+
+- Source: https://github.com/microsoft/fluentui-system-icons
+- Copyright (c) 2020 Microsoft Corporation
+- License: MIT. Full text:
+  `vendor/smooth/crates/compose/res/FluentSystemIcons-LICENSE.txt`
+- Usage in this project: the icons of the bar on Linux. The font is part of the
+  program there. On Windows the icons are those of Windows itself.
+
+## Libraries of the bar on Linux
+
+The bar on Linux is built with these Rust libraries, among others. Each is used
+unchanged, and their full license texts come with their sources on crates.io.
+
+- smithay-client-toolkit, wayland-client and wayland-protocols-plasma
+  (https://github.com/smithay): MIT
+- tiny-skia (https://github.com/linebender/tiny-skia): BSD-3-Clause
+- resvg (https://github.com/linebender/resvg): Apache-2.0 or MIT
+- cosmic-text (https://github.com/pop-os/cosmic-text): MIT or Apache-2.0
+- image (https://github.com/image-rs/image): MIT or Apache-2.0
+- rustix (https://github.com/bytecodealliance/rustix): Apache-2.0 or MIT

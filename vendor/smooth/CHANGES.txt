@@ -1,6 +1,22 @@
 Changes to Smooth 0.6.0 for Windows All-in-One Utility
 ======================================================
 
+2026-12-31
+- The bar on Linux (GlassIsle), made for KDE Plasma on Wayland: a program of its own, smooth-linux (cargo build --profile linux
+  -p smooth-shell --bin smooth-linux --features linux). It is built from the same views, layout, state, search and pictures as on
+  Windows (shell layout.rs, notch_picture.rs, render.rs, search.rs, state.rs, ui.rs, views). What is below them has the same names
+  there: painting with tiny-skia and cosmic-text (compose src/linux), services of the system (platform src/linux), and the window
+  on the layer shell of Wayland (shell src/linux). Parts of the shell the views need are copied word for word (shell linux/parts.rs).
+- What works there: disk, memory, processor, battery, sound, network, Bluetooth power, brightness, power mode, open windows, music
+  (MPRIS), notifications, weather, tray icons, timer, search, Start, settings, the menu of an app. --replace-kde takes the place of
+  the panels and pop-ups of Plasma, --restore-kde gives it back.
+- The parts for Windows are only built there (compose lib.rs, platform lib.rs, shell build.rs, all three Cargo.toml; render.rs,
+  notch_picture.rs and the set-up of tests in search.rs, views/start.rs, views/switcher.rs).
+- For both: a disk says itself what it is called and where it is (platform stats.rs `short` and `root`; views/bar.rs,
+  views/widgets.rs), and render.rs can paint a list that has scrolled together with its places to click (`view_at`). "Run as
+  administrator" and "Change icon" are only in the menu on Windows (views/menu.rs). Nothing looks different on Windows.
+- Icons on Linux: Fluent System Icons by Microsoft, MIT (compose res).
+
 2026-12-30
 - The clock always has its own panel (shell state.rs, overlay.rs, views/home.rs, views/bar.rs). Paired headphones and speakers are
   connected in quick settings, after Smooth 0.7; what a second screen shows (platform displays.rs); icons in the background can be

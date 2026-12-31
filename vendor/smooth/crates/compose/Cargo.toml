@@ -10,6 +10,13 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 smooth-shapes.workspace = true
 smooth-motion.workspace = true
+
+[target.'cfg(windows)'.dependencies]
 windows.workspace = true
 windows-core.workspace = true
 windows-numerics.workspace = true
+
+# Utility: what draws on Linux (src/linux).
+[target.'cfg(target_os = "linux")'.dependencies]
+tiny-skia = "0.12"
+cosmic-text = "0.19"

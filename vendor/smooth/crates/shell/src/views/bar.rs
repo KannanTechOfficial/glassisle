@@ -116,8 +116,8 @@ fn detail(st: &State, i: Island) -> String {
         Island::Cpu => percent(s.cpu),
         Island::Gpu => s.gpus.first().map_or(String::new(), |g| format!("{} {}", g.name, percent(g.load)).trim().into()),
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
-            DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
-            DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
+            DiskShows::Free => format!("{} {}", d.short(), tr("{} free").replace("{}", &bytes(d.free))),
+            DiskShows::Activity => format!("{} {}", d.short(), tr("{} active").replace("{}", &percent(d.busy))),
         }),
         Island::TaskManager => {
             let all: Vec<_> = st.cfg.bar.gauges.iter().map(|g| format!("{} {}", gauge_name(*g), percent(gauge_of(st, *g)))).collect();

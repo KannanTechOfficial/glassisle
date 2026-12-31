@@ -12,8 +12,11 @@ use smooth_core::notch::{arrange, Activity, Berth, Look, Places, Scene, View};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
+#[cfg(not(windows))]
+use smooth_platform::Result;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+#[cfg(windows)]
 use windows::core::Result;
 
 /// The forms there are, by the names `scene` knows.
@@ -376,13 +379,17 @@ pub fn layer(gfx: &Rc<Gfx>, st: &mut State, name: &str, scale: f32, out: &std::p
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use windows::Win32::System::WinRT::*;
 
     /// Every form can be painted, in every language, on the narrowest screen, and stays within its window.
     #[test]
     fn every_form_fits() {
+        #[cfg(windows)]
         render::com_stays();
+        #[cfg(windows)]
         let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        #[cfg(windows)]
         let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
         let gfx = Gfx::new().unwrap();
         for name in ALL {

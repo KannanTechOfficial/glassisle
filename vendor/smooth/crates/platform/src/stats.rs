@@ -29,6 +29,14 @@ pub struct Disk {
     pub busy: f32,
 }
 impl Disk {
+    /// What tells it apart: `C:`.
+    pub fn short(&self) -> String {
+        format!("{}:", self.letter)
+    }
+    /// The folder that has all of it.
+    pub fn root(&self) -> String {
+        format!("{}:\\", self.letter)
+    }
     /// As Explorer calls it.
     pub fn name(&self) -> String {
         let label = if self.label.is_empty() { smooth_core::i18n::tr("Disk") } else { &self.label };

@@ -11,15 +11,31 @@ license.workspace = true
 name = "smooth"
 path = "src/main.rs"
 
+# Utility: the bar on Linux: cargo run --release -p smooth-shell --bin smooth-linux --features linux
+[[bin]]
+name = "smooth-linux"
+path = "src/linux/main.rs"
+required-features = ["linux"]
+
+[features]
+linux = []
+
 [dependencies]
 smooth-core.workspace = true
 smooth-motion.workspace = true
 smooth-compose.workspace = true
 smooth-platform.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
 windows.workspace = true
 windows-core.workspace = true
 windows-numerics.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop", "xkbcommon"] }
+wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
 
 [build-dependencies]
 # Utility: so that it also starts on a PC without the Visual C++ runtime.

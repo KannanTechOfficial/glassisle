@@ -1,0 +1,38 @@
+//! The same modules on Linux, one for each feature. What a view may ask for has the names and the shape it has on Windows, so that
+//! views need not know which of them they are on. What is not known on Linux is empty, and the views leave it out.
+pub mod apps;
+pub mod audio;
+pub mod badges;
+pub mod batteries;
+pub mod browsers;
+pub mod calls;
+pub mod displays;
+pub mod downloads;
+pub mod files;
+pub mod glassed;
+pub mod gpu;
+pub mod image;
+pub mod keys;
+pub mod lockscreen;
+pub mod machine;
+pub mod makers;
+pub mod media;
+pub mod net;
+pub mod notify;
+pub mod package;
+pub mod power;
+pub mod privacy;
+pub mod procs;
+mod run;
+pub mod services;
+pub mod startup;
+pub mod stats;
+pub mod steam;
+pub mod tasks;
+pub mod tray;
+pub mod util;
+pub mod voice;
+pub mod vpn;
+pub mod wallpaper;
+pub mod web;
+pub mod wins;

@@ -434,13 +434,17 @@ fn results(ui: &mut Ui, mut a: Rect) {
 mod tests {
     use super::*;
     use smooth_core::start::{Drag, Zone};
+    #[cfg(windows)]
     use windows::Win32::System::WinRT::*;
 
     /// Both lists have folders, and what is dragged only meets the places of its own list.
     #[test]
     fn all_apps_have_folders_and_places_of_their_own() {
+        #[cfg(windows)]
         crate::render::com_stays();
+        #[cfg(windows)]
         let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        #[cfg(windows)]
         let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
         let gfx = smooth_compose::Gfx::new().unwrap();
         let mut st = crate::render::demo(true, None, None);
