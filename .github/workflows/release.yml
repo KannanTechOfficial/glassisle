@@ -124,7 +124,7 @@ jobs:
           if (-not (Get-ChildItem dist -Filter '*-setup.exe')) { throw 'No installer was packaged.' }
 
       - name: Upload release assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           # v1.6.2-beta.1: only for those who chose Beta under updates, and never "latest".
@@ -174,7 +174,7 @@ jobs:
           /usr/bin/glassisle --version | grep -F "${RELEASE_TAG#v}"
           if ldd /usr/bin/glassisle /usr/bin/glassisle-utility | grep 'not found'; then exit 1; fi
           cd dist && sha256sum *.deb > SHA256SUMS-linux
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
