@@ -1,0 +1,117 @@
+/*
+ * CSS keyframes for the few effects that don't need JS (spinners, shimmer)
+ * and for legacy pages not yet moved to motion variants (lib/motion.ts).
+ * Only transform/opacity animate so WebView2 stays at 60fps.
+ */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.animate-fade-in { animation: fade-in var(--dur-base) var(--ease-out) both; }
+.animate-rise-in { animation: rise-in 260ms var(--ease-out) both; }
+.animate-spin-slow { animation: spin 900ms linear infinite; }
+.animate-shimmer { animation: shimmer 1.2s ease-in-out infinite; }
+/* Gauges and bars glide with these; small changes are shown at once (useGlide). */
+.glide { transition: stroke-dashoffset 320ms var(--ease-out), transform 320ms var(--ease-out), stroke 320ms linear, background-color 320ms linear; }
+
+/* What an update has brought: three pulses to be noticed, then it only glows. */
+@keyframes new-pulse {
+  50% { box-shadow: 0 0 0 1px rgb(var(--accent-rgb) / 0.95), 0 0 18px 2px rgb(var(--accent-rgb) / 0.55); }
+}
+.is-new {
+  box-shadow: 0 0 0 1px rgb(var(--accent-rgb) / 0.55), 0 0 12px 0 rgb(var(--accent-rgb) / 0.3);
+  animation: new-pulse 1.6s ease-in-out 3;
+}
+/* Lies around the option and takes no room, so nothing moves when it goes. */
+.new-spot {
+  position: relative;
+}
+.new-spot::before {
+  position: absolute;
+  inset: 3px -10px;
+  border-radius: 14px;
+  background: rgb(var(--accent-rgb) / 0.07);
+  box-shadow: 0 0 0 1px rgb(var(--accent-rgb) / 0.55), 0 0 12px 0 rgb(var(--accent-rgb) / 0.3);
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+.new-spot-on::before {
+  animation: new-pulse 1.6s ease-in-out 3;
+  opacity: 1;
+}
+li > .new-spot::before {
+  inset: 0;
+}
+.new-count {
+  display: inline-grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent, #06130c);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.new-tag {
+  position: absolute;
+  z-index: 1;
+  top: -5px;
+  right: 12px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent, #06130c);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/*
+ * Motion levels (Settings > Appearance), mirrored by <MotionConfig> for JS
+ * animations. "reduced" keeps hover/press feedback but drops movement;
+ * "off" removes all of it. The OS preference maps to "reduced".
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+:root[data-motion='reduced'] *,
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
