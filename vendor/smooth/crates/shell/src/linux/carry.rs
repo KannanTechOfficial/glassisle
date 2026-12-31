@@ -31,6 +31,8 @@ pub struct Carry {
     /// Where something is held over the bar, or over the cards on the desktop.
     at: (f32, f32),
     desk: bool,
+    /// Over the island, which keeps it like the bar does.
+    top: bool,
 }
 impl Carry {
     pub fn new(globals: &GlobalList, qh: &QueueHandle<Bar>) -> Carry {
@@ -85,6 +87,10 @@ impl Bar {
         self.drop.device.as_ref()?.data().drag_offer()
     }
     fn held_over(&mut self, qh: &QueueHandle<Self>, at: Option<(f64, f64)>) {
+        if self.drop.top {
+            self.drop.at = (-1.0, -1.0);
+            return;
+        }
         if self.drop.desk {
             let at = at.map(|a| (a.0 as f32 * self.app.dense, a.1 as f32 * self.app.dense));
             self.drop.at = at.unwrap_or(self.drop.at);
@@ -100,7 +106,8 @@ impl Bar {
 impl DataDeviceHandler for Bar {
     fn enter(&mut self, _: &Connection, qh: &QueueHandle<Self>, _: &WlDataDevice, x: f64, y: f64, s: &wl_surface::WlSurface) {
         self.drop.desk = self.is_desk(s);
-        if s != self.layer.wl_surface() && !self.drop.desk {
+        self.drop.top = self.is_top(s);
+        if s != self.layer.wl_surface() && !self.drop.desk && !self.drop.top {
             return;
         }
         if let Some(o) = self.offer() {

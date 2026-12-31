@@ -66,6 +66,10 @@ pub fn listen(post: &Post) -> Option<os::clipboard::Board> {
 
 impl App {
     pub fn copied(&mut self, k: StashKind, p: Option<Picture>) {
+        // The first bar hears it as well, and writes it down for all.
+        if self.guest {
+            return;
+        }
         let f = &self.st.cfg.feeds;
         let secret = matches!(&k, StashKind::Text(t) if f.skip_secrets && smooth_core::secrets::looks_secret(t));
         if !f.clipboard || secret {
@@ -84,7 +88,7 @@ impl App {
                 let _ = std::fs::remove_dir(d);
             }
         }
-        if !self.trial {
+        if !self.trial || self.guest {
             self.save_at = Some(Instant::now() + Duration::from_millis(500));
         }
         if self.open == Some(What::Clips) {
@@ -96,6 +100,7 @@ impl App {
     pub fn save_stash(&mut self) {
         if self.save_at.take().is_some() && store::save(&list(), &self.st.stash).is_ok() {
             private(&list(), 0o600);
+            self.twin_wrote("stash.json");
         }
     }
     pub fn load_stash(&mut self) {

@@ -59,6 +59,8 @@ pub const METRICS: &[&str] = &[
 const LAYOUTS: &[&str] = &["stacked", "linear", "double"];
 const FONT_SIZES: &[&str] = &["small", "standard", "large"];
 const FONT_COLORS: &[&str] = &["white", "accent", "green", "cyan", "yellow"];
+/// How it is called in a sentence.
+const SYSTEM: &str = if cfg!(windows) { "Windows" } else { "Linux" };
 /// Offered shortcuts. Alt+Z (NVIDIA) and Win+G (Game Bar) are left alone.
 pub const HOTKEYS: &[&str] = &["Alt+W", "Alt+Shift+W", "Ctrl+Shift+O", "Alt+F10"];
 /// Combinations Windows itself relies on; taking them would break the desktop.
@@ -76,7 +78,7 @@ const RESERVED: &[&str] = &[
 pub fn check_hotkey(hotkey: &str) -> Result<Shortcut, String> {
     let shortcut: Shortcut = hotkey
         .parse()
-        .map_err(|_| format!("\"{hotkey}\" isn't a key combination Windows understands"))?;
+        .map_err(|_| format!("\"{hotkey}\" isn't a key combination {SYSTEM} understands"))?;
     let function_key = matches!(
         shortcut.key,
         Code::F1
@@ -100,7 +102,7 @@ pub fn check_hotkey(hotkey: &str) -> Result<Shortcut, String> {
         .filter_map(|text| text.parse::<Shortcut>().ok())
         .any(|taken| taken.mods == shortcut.mods && taken.key == shortcut.key);
     if reserved {
-        return Err(format!("{hotkey} belongs to Windows"));
+        return Err(format!("{hotkey} belongs to {SYSTEM}"));
     }
     Ok(shortcut)
 }
@@ -400,6 +402,26 @@ mod plasma_keys {
     }
 }
 
+#[cfg(target_os = "linux")]
+static SHOWN_BY: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// A screen came, went or is another one now: what lies on them is arranged
+/// anew. Several of these come together, so only the last one counts.
+#[cfg(target_os = "linux")]
+pub fn screens_changed() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let turn = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        if let Some(app) = SHOWN_BY.get()
+            && LAST.load(Ordering::Relaxed) == turn
+        {
+            sync_hud(app);
+        }
+    });
+}
+
 /// Primary monitor bounds in physical pixels.
 fn monitor_bounds(app: &AppHandle) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
     let monitor = app.primary_monitor().ok().flatten()?;
@@ -445,6 +467,8 @@ pub fn watch_screens(app: &AppHandle) {
 /// Shows the statistics and the keys on the monitors that have them (see
 /// `keyboard::screens`), as the settings say now.
 pub fn sync_hud(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    let _ = SHOWN_BY.set(app.clone());
     // A command and the watcher of the monitors may both ask.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap();
@@ -587,6 +611,16 @@ pub fn toggle_panel(app: &AppHandle) {
                 PhysicalSize::new(d.width.max(0) as u32, d.height.max(0) as u32),
             )
         });
+    // Under Wayland nobody says where the pointer is, nor which screen the main one is; KScreen knows that one.
+    #[cfg(not(windows))]
+    let under = under.or_else(|| {
+        let all = core_system::displays::list();
+        let main = all.iter().find(|d| d.primary).or(all.first())?;
+        Some((
+            PhysicalPosition::new(main.x, main.y),
+            PhysicalSize::new(main.width.max(0) as u32, main.height.max(0) as u32),
+        ))
+    });
     let Some((position, size)) = under.or_else(|| monitor_bounds(app)) else {
         return;
     };
@@ -609,6 +643,8 @@ pub fn toggle_panel(app: &AppHandle) {
             let _ = window.set_position(position);
             let _ = window.set_size(PhysicalSize::new(width, size.height));
             let _ = window.set_position(position);
+            #[cfg(target_os = "linux")]
+            place::at_the_side("Overlay controls");
             let _ = window.show();
             let _ = window.set_focus();
         }
@@ -728,5 +764,44 @@ mod tests {
         for hotkey in ["Ctrl+Shift+K", "Alt+Shift+Digit1", "F9", "Control+Alt+KeyP"] {
             assert!(check_hotkey(hotkey).is_ok(), "{hotkey}");
         }
+    }
+}
+
+/// Wayland lets no window choose its place. KWin does it, by a small script.
+#[cfg(target_os = "linux")]
+mod place {
+    use std::time::Duration;
+
+    /// The left 30 % of the screen with the pointer, in front of all others.
+    pub fn at_the_side(title: &'static str) {
+        // The window comes a moment later, so the script waits for it.
+        let script = format!(
+            "const place = w => {{ if (w.caption !== '{title}') return; const a = workspace.clientArea(KWin.ScreenArea, workspace.activeScreen, workspace.currentDesktop); w.keepAbove = true; w.skipTaskbar = true; w.skipSwitcher = true; w.skipPager = true; w.frameGeometry = {{ x: a.x, y: a.y, width: Math.round(a.width * 0.3), height: a.height }}; }}; workspace.windowList().forEach(place); workspace.windowAdded.connect(place);"
+        );
+        std::thread::spawn(move || {
+            if let Err(error) = run(&script) {
+                tracing::warn!(%error, "KWin did not place the overlay controls");
+            }
+        });
+    }
+
+    fn run(script: &str) -> Result<(), Box<dyn std::error::Error>> {
+        const KWIN: Option<&str> = Some("org.kde.KWin");
+        const ALL: Option<&str> = Some("org.kde.kwin.Scripting");
+        const NAME: &str = "glassisle-panel";
+        let folder = std::env::var_os("XDG_RUNTIME_DIR").ok_or("no session")?;
+        let file = std::path::Path::new(&folder).join("glassisle-panel.js");
+        std::fs::write(&file, script)?;
+        let bus = zbus::blocking::Connection::session()?;
+        let _ = bus.call_method(KWIN, "/Scripting", ALL, "unloadScript", &NAME);
+        let path = file.to_str().ok_or("an odd folder")?;
+        let answer = bus.call_method(KWIN, "/Scripting", ALL, "loadScript", &(path, NAME))?;
+        let number: i32 = answer.body().deserialize()?;
+        let own = format!("/Scripting/Script{number}");
+        bus.call_method(KWIN, own.as_str(), Some("org.kde.kwin.Script"), "run", &())?;
+        std::thread::sleep(Duration::from_secs(5));
+        let _ = bus.call_method(KWIN, "/Scripting", ALL, "unloadScript", &NAME);
+        let _ = std::fs::remove_file(file);
+        Ok(())
     }
 }

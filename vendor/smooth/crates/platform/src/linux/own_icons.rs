@@ -51,7 +51,11 @@ const BY_ID: &[(&str, &str)] = &[("firmware-updater_firmware-updater", "firmware
 
 fn pebble(dark: bool) -> (&'static str, &'static str, &'static str, &'static str) {
     // From above to below, and the light on its edge.
-    if dark { ("#34373f", "#1b1d22", "#ffffff", ".30") } else { ("#ffffff", "#e9ecf2", "#0b1020", ".10") }
+    if dark {
+        ("#34373f", "#1b1d22", "#ffffff", ".30")
+    } else {
+        ("#ffffff", "#e9ecf2", "#0b1020", ".10")
+    }
 }
 fn svg(first: &str, second: &str, sign: &str, dark: bool) -> String {
     let (top, end, edge, light) = pebble(dark);

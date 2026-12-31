@@ -3,6 +3,7 @@
 /frontend/dist/
 /dist/
 /frontend/node_modules/
+/frontend/*.tsbuildinfo
 
 # Tauri generated
 /crates/app/gen/

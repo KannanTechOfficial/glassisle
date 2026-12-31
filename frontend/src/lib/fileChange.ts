@@ -5,7 +5,11 @@ export type FileChange =
   | { kind: 'removed'; path: string; sizeBytes: number }
   | { kind: 'renamed'; path: string; newPath: string; newName: string };
 
-const isIn = (path: string, folder: string) => path.toLowerCase().startsWith(`${folder.replace(/\\$/, '')}\\`.toLowerCase());
+const isIn = (path: string, folder: string) => {
+  if (folder.startsWith('/')) return path.startsWith(`${folder.replace(/\/$/, '')}/`);
+  // Windows does not tell large letters from small ones.
+  return path.toLowerCase().startsWith(`${folder.replace(/\\$/, '')}\\`.toLowerCase());
+};
 
 /** A path after the change; null when it is gone. */
 export function movedPath(path: string, change: FileChange): string | null {

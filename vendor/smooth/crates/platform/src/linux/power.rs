@@ -108,9 +108,24 @@ fn others() -> Vec<(isize, String, f32)> {
     };
     all.into_iter().enumerate().filter_map(one).collect()
 }
+/// The number of the monitor that Plasma calls so, when only one has that name.
+pub fn number_of(model: &str) -> Option<isize> {
+    let labels: Vec<_> = others().into_iter().map(|(n, p, _)| (n, about(&p, "Label").unwrap_or_default())).collect();
+    named(&labels, model)
+}
+fn named(labels: &[(isize, String)], model: &str) -> Option<isize> {
+    let mut all = labels.iter().filter(|l| !model.is_empty() && l.1.contains(model));
+    all.next().filter(|_| all.next().is_none()).map(|l| l.0)
+}
+#[cfg(test)]
+#[test]
+fn a_monitor_is_known_by_its_name() {
+    let all = [(1, "s \"Acer EK220Q\"".to_string()), (2, "s \"Dell U2720\"".to_string()), (3, "s \"Dell U2720\"".to_string())];
+    assert_eq!((named(&all, "EK220Q"), named(&all, "U2720"), named(&all, "")), (Some(1), None, None));
+}
 /// The same for somebody who moves a slider: only the last wish counts.
 pub fn wish_brightness(monitor: isize, level: f32) {
-    use std::sync::{Mutex, OnceLock, mpsc};
+    use std::sync::{mpsc, Mutex, OnceLock};
     static TO: OnceLock<Mutex<mpsc::Sender<(isize, f32)>>> = OnceLock::new();
     let to = TO.get_or_init(|| {
         let (send, get) = mpsc::channel::<(isize, f32)>();
@@ -154,6 +169,11 @@ pub fn session(verb: &str) {
 
 /// Nobody puts the computer to sleep by itself, nor darkens or locks the screen, for as long as this is there. Plasma forgets it when
 /// the connection ends, so it cannot outlive the program.
+/// Some program asks the computer to stay awake, as a player does while it shows a film.
+pub fn kept_awake() -> bool {
+    ask("busctl", &["--user", "--timeout=1", "call", "org.freedesktop.PowerManagement", "/org/freedesktop/PowerManagement/Inhibit", "org.freedesktop.PowerManagement.Inhibit", "HasInhibit"])
+        .is_some_and(|a| a.contains("true"))
+}
 pub struct Awake {
     _held: Vec<zbus::blocking::Connection>,
 }

@@ -53,12 +53,13 @@ Should the bar ever end by a mistake, it is started again. Only when that fails 
 | Glass of the bar | “Live” is blurred by KWin. To be seen, it needs the surface “Glass”: pure white and black let nothing through |
 | Cards on the lock screen | painted onto its picture. The one from before comes back when they are switched off or the bar ends |
 | Icons on the desktop | hidden by a filter in the folder view of Plasma, and shown again when the bar ends. They do not fade |
-| Several monitors | a bar on each, or only on those chosen. The bar of every further screen is a program of its own (about 40 MB), started by the first. Pop-ups, shortcuts and the cards on the desktop are on the main one |
+| Several monitors | a bar on each, or only on those chosen. The bar of every further screen is a program of its own (about 40 MB), started by the first. To-dos, appointments, notifications, screen time and the clipboard list are the same on all. Shortcuts and the cards on the desktop are on the main one |
 | Fractional scale | drawn at the next whole scale and made to fit by KWin |
-| Screen readers | the bar and its panels are there for Orca (AT-SPI), and can be used with Tab, the arrow keys and Enter. The island at the top and the cards are not read yet |
+| Screen readers | the bar and its panels are there for Orca (AT-SPI), and can be used with Tab, the arrow keys and Enter. The island and the cards are read as well |
 | Live captions | Plasma has none |
-| Keys and mouse on the screen | Wayland shows no program the keys that are meant for another one |
-| Frames per second of a game | only from within the game, as MangoHud does |
+| Settings of the system | on the pages under “System” of the utility window (`glassisle-utility --page control/network`). A few of Plasma alone, such as those for a drawing tablet, still open its own settings |
+| Keys and mouse on the screen | read from `/dev/input`, since Wayland shows no program the keys that are meant for another one. Your account has to be in the group `input` (`sudo usermod -aG input $USER`, then sign in again), and every program you start can read the keys then. A tap on a touchpad is no button there, only a press. The letters are those of a US keyboard |
+| Frames per second of a game | counted by [MangoHud](https://github.com/flightlessmango/MangoHud) (`sudo apt install mangohud`), which works inside the game: no service of the system counts them as on Windows. While the overlay shows FPS, the bar starts games, and launchers such as Steam, through it, with nothing of MangoHud on the screen. Whatever ran before has to be started again. Games in Flatpak or Snap are not counted. Some games with anti-cheat software may not allow it: start those while FPS is switched off |
 | Drivers | part of the kernel: the page lists devices with their driver, and offers firmware through fwupd. No backup of drivers |
 | Program updates | apt, Flatpak and Snap in place of winget |
 | Game components | drivers, launchers and runtimes from apt in place of DirectX and Visual C++ |

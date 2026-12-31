@@ -5,6 +5,7 @@
 
 pub mod color;
 pub mod commands;
+pub mod control;
 pub mod debloat;
 pub mod drivers;
 pub mod files;

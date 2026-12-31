@@ -16,10 +16,31 @@ fn io(path: &Path, message: impl Into<String>) -> FileError {
 }
 
 /// Characters Windows forbids in a file name.
+#[cfg(windows)]
 const FORBIDDEN: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
+
+/// Validates a new name for [`rename`]: a single path component that the
+/// system will accept. Linux only forbids the slash.
+#[cfg(not(windows))]
+pub fn validate_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("The name can't be empty.".into());
+    }
+    if name == "." || name == ".." {
+        return Err("That name is reserved.".into());
+    }
+    if let Some(bad) = name.chars().find(|c| *c == '/' || c.is_control()) {
+        return Err(format!("A file name can't contain {bad:?}."));
+    }
+    if name.len() > 255 {
+        return Err("The name is too long.".into());
+    }
+    Ok(())
+}
 
 /// Validates a new name for [`rename`]: a single path component that
 /// Windows will accept.
+#[cfg(windows)]
 pub fn validate_name(name: &str) -> Result<(), String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -386,10 +407,10 @@ mod tests {
     fn rejects_bad_names() {
         assert!(validate_name("").is_err());
         assert!(validate_name("a/b").is_err());
-        assert!(validate_name("what?").is_err());
-        assert!(validate_name("trailing.").is_err());
-        assert!(validate_name("CON").is_err());
-        assert!(validate_name("com1.txt").is_err());
+        // Only Windows minds these.
+        for name in ["what?", "trailing.", "CON", "com1.txt"] {
+            assert_eq!(validate_name(name).is_err(), cfg!(windows), "{name}");
+        }
         assert!(validate_name("..").is_err());
     }
 

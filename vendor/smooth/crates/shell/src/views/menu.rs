@@ -378,11 +378,11 @@ fn task(st: &State, key: &Key) -> Vec<Option<Item>> {
     // Everything that has to do with the file itself.
     let file = |exe: &str, name: &str| {
         let mut v = vec![];
-        if exe.contains('\\') {
+        if exe.contains(std::path::MAIN_SEPARATOR) {
             v.push(i(g::FOLDER, tr("Open file location"), Act::Reveal(exe.into())));
         }
         v.push(online(name));
-        if exe.contains('\\') {
+        if exe.contains(std::path::MAIN_SEPARATOR) {
             v.push(i(g::INFO, tr("Properties"), Act::Task(Do::Properties(exe.into()))));
         }
         v

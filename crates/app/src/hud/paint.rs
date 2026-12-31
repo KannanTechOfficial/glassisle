@@ -43,15 +43,13 @@ use windows_numerics::{Matrix3x2, Vector2};
 use super::layout::{Arrangement, Face, Icon, Layout, MOUSE_ASPECT, face};
 pub use super::picture::Palette;
 use super::picture::{
-    BLACK, CYAN, GREEN, Picture, Piece, Rgb, SHADOWS, WHITE, YELLOW, ink_of, letters_of, set,
+    BLACK, GLASS, Picture, Piece, Rgb, SHADOWS, WHITE, ink_of, letters_of, pressed_of, set,
 };
+pub use super::presses::Lit;
 use super::readout::Line;
+use super::shapes::{DEAF, MENU, MOUSE_BODY, MOUSE_PARTS, MOUSE_TICKS, MUTED, WINDOWS};
 use crate::keyboard::{KeyboardSettings, parse};
 use crate::overlay::OverlaySettings;
-
-/// The glass of the keys, and what is written on a light pressed one.
-const GLASS: Rgb = [24, 27, 36];
-const INK: Rgb = [0x0b, 0x0d, 0x12];
 
 fn color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
     let part = |value: u8| f32::from(value) / 255.0;
@@ -288,52 +286,6 @@ fn commands(d: &str) -> Vec<(char, Vec<f32>)> {
     }
     end(&mut word, &mut all);
     all
-}
-
-/// The mouse, in a field of 96 by 150.
-const MOUSE_BODY: &str =
-    "M17 62 H83 Q89 62 88 68 L79 136 Q78 145 68 145 H32 Q22 145 21 136 L12 68 Q11 62 17 62 Z";
-const MOUSE_PARTS: [(u16, &str); 5] = [
-    (
-        parse::MOUSE_LEFT,
-        "M45 4 H25 Q19 4 18 10 L12.5 50 Q12 56 18 56 H39 V17 Q39 11 45 9 Z",
-    ),
-    (
-        parse::MOUSE_RIGHT,
-        "M55 4 H75 Q81 4 82 10 L87.5 50 Q88 56 82 56 H61 V17 Q61 11 55 9 Z",
-    ),
-    (
-        parse::MOUSE_MIDDLE,
-        "M50 14 Q57 14 57 21 V42 Q57 49 50 49 Q43 49 43 42 V21 Q43 14 50 14 Z",
-    ),
-    (
-        parse::MOUSE_X2,
-        "M17 71 Q16.5 67.5 20 68.5 L25 70 Q27.5 71 28 73.5 L30.5 92 Q31 95.5 27.5 95 L23 94 Q20 93.5 19.5 91 Z",
-    ),
-    (
-        parse::MOUSE_X1,
-        "M21 101 Q20.5 97.5 24 98.5 L29 100 Q31.5 101 32 103.5 L34.5 122 Q35 125.5 31.5 125 L27 124 Q24 123.5 23.5 121 Z",
-    ),
-];
-const MOUSE_TICKS: [(u16, &str); 2] = [
-    (parse::WHEEL_UP, "M44 10 L50 4 L56 10"),
-    (parse::WHEEL_DOWN, "M44 53 L50 59 L56 53"),
-];
-/// In a field of 16 by 16.
-const WINDOWS: &str = "M1 1h6.3v6.3H1zM8.7 1H15v6.3H8.7zM1 8.7h6.3V15H1zM8.7 8.7H15V15H8.7z";
-const MENU: &str = "M2 1h12v14H2zM3.6 2.6v10.8h8.8V2.6zM5 4.5h6V6H5zM5 7.25h6v1.5H5zM5 10h6v1.5H5z";
-/// Lucide's `mic-off` and `headphone-off`, in a field of 24 by 24.
-const MUTED: &str = "M12 19v3M15 9.34V5a3 3 0 0 0-5.68-1.33M16.95 16.95A7 7 0 0 1 5 12v-2M18.89 13.23A7 7 0 0 0 19 12v-2M2 2l20 20M9 9v3a3 3 0 0 0 5.12 2.12";
-const DEAF: &str = "M21 14h-1.343M9.128 3.47A9 9 0 0 1 21 12v3.343M2 2l20 20M20.414 20.414A2 2 0 0 1 19 21h-1a2 2 0 0 1-2-2v-3M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 2.636-6.364";
-
-/// What one key or button looks like now.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Lit {
-    pub down: bool,
-    /// 1 right after it was let go, then less.
-    pub fading: f32,
-    /// A lock key that is on.
-    pub on: bool,
 }
 
 /// The keys without anything pressed, and what is needed to press them.
@@ -717,13 +669,7 @@ impl Painter {
         let mut idle = bare.clone();
         idle.under(&legends.shadow(scale, scale, 0.75, false));
         idle.under(&legends);
-        let pressed = match settings.pressed_color.as_str() {
-            "white" => (WHITE, INK),
-            "green" => (GREEN, INK),
-            "cyan" => (CYAN, INK),
-            "yellow" => (YELLOW, INK),
-            _ => (palette.pressed, WHITE),
-        };
+        let pressed = pressed_of(&settings.pressed_color, &palette);
         Ok(Board {
             shade,
             bare,

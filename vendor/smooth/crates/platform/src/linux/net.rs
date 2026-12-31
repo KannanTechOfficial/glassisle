@@ -160,7 +160,11 @@ fn lines(args: &[&str]) -> Vec<Vec<String>> {
 static RADIO: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 fn radio() -> String {
     let r = RADIO.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if r.is_empty() { "/org/bluez/hci0".into() } else { r }
+    if r.is_empty() {
+        "/org/bluez/hci0".into()
+    } else {
+        r
+    }
 }
 /// One that is on goes first.
 fn adapter(v: &serde_json::Value) -> Option<String> {

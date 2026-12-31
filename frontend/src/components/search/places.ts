@@ -109,4 +109,63 @@ const SETTINGS: Place[] = on('settings', [
   ['Credits', 'fursonek smooth raphire thanks license'],
 ]);
 
-export const PLACES: Place[] = [...DRIVERS, ...COMPONENTS, ...WIDGETS, ...COLOURS, ...KEYS, ...SETTINGS].filter((place) => isHere(place.view));
+/** Settings of the system, as they are called on their pages (see `core-control`). */
+const LINUX_CONTROLS: Place[] = [
+  ...on('control/bluetooth', [['Search for devices', 'pair add new headphones'], ['Others can find this PC', 'visible discoverable']]),
+  ...on('control/network', [['Another network', 'hidden ssid join'], ['Add a VPN', 'openvpn wireguard import']]),
+  ...on('control/screens', [['Resolution', 'size 1080p 4k'], ['Refresh rate', 'hz 60 120 144'], ['Size of everything', 'scale zoom dpi'], ['Turned', 'rotate portrait']]),
+  ...on('control/night', [['Warmth', 'blue light temperature']]),
+  ...on('control/battery', [['Protect the battery', 'charge limit 80 threshold'], ['Closing the lid', 'laptop sleep'], ['Power button', 'shutdown'], ['Screen off after', 'idle timeout'], ['Sleep after', 'suspend idle']]),
+  ...on('control/mouse', [['Natural scrolling', 'reverse direction'], ['Tap to click', 'touchpad'], ['Open files with', 'single double click']]),
+  ...on('control/keyboard', [['Add a language', 'layout tamil hindi'], ['Caps Lock works as', 'escape ctrl remap'], ['Repeat a key that is held', 'delay rate']]),
+  ...on('control/looks', [['Accent', 'colour highlight'], ['Icons', 'theme'], ['Pointer', 'cursor theme'], ['Font', 'letters text size'], ['Animations', 'speed motion']]),
+  ...on('control/windows', [['Another desktop', 'virtual workspace add'], ['Corners of the screen', 'hot corners edges'], ['New windows open', 'placement centre'], ['Wobbly windows', 'effect']]),
+  ...on('control/access', [['Magnify the screen', 'zoom'], ['Sticky keys', 'shift ctrl alt'], ['Screen reader', 'orca blind'], ['Colour blindness', 'filter protanopia']]),
+  ...on('control/lock', [['Lock after', 'timeout minutes'], ['Lock now', 'password'], ['Open at sign-in', 'restore session']]),
+  ...on('control/time', [['Time zone', 'region clock'], ['Set by itself', 'ntp internet time'], ['Region', 'locale format']]),
+  ...on('control/printers', [['Search the network and USB', 'add printer']]),
+  ...on('control/users', [['Another person', 'add account user'], ['Sign in without a password', 'automatic login']]),
+  ...on('control/firewall', [['Another port', 'open allow'], ['What is allowed', 'rules']]),
+  ...on('control/about', [['Name of this PC', 'hostname rename']]),
+  ...on('control/hotspot', [['Hotspot', 'tethering share internet']]),
+  ...on('control/drives', [['Take it out', 'eject usb stick safely remove']]),
+  ...on('control/updates', [['Look for updates', 'apt snap upgrade'], ['Install security updates by itself', 'unattended automatic']]),
+  ...on('control/permissions', [['What each program may use', 'snap flatpak camera microphone']]),
+  ...on('control/snapshots', [['A new one', 'timeshift restore point backup']]),
+  ...on('control/network', [['Private DNS', 'cloudflare quad9 adguard tls']]),
+  ...on('control/battery', [['Fans and heat', 'quiet cool performance thermal'], ['Stop charging at', 'limit threshold 80']]),
+];
+
+/** The same for Windows, where some of them have other names. */
+const WINDOWS_CONTROLS: Place[] = [
+  ...on('control/bluetooth', [['Search for devices', 'pair add new headphones']]),
+  ...on('control/network', [['Another network', 'hidden ssid join'], ['Add a VPN', 'connect server'], ['Use a proxy', 'internet server'], ['Name servers', 'dns cloudflare google']]),
+  ...on('control/screens', [['Resolution', 'size 1080p 4k'], ['Refresh rate', 'hz 60 120 144'], ['Turned', 'rotate portrait']]),
+  ...on('control/sound', [['Mute', 'volume speaker microphone']]),
+  ...on('control/keyboard', [['Add a language', 'layout tamil hindi'], ['Repeat a held key after', 'delay rate']]),
+  ...on('control/looks', [['Accent of the wallpaper', 'colour highlight'], ['Animations', 'motion effects'], ['Another picture', 'wallpaper background']]),
+  ...on('control/windows', [['Snap windows to the sides', 'layouts arrange'], ['The window under the pointer takes the keys', 'focus follows mouse']]),
+  ...on('control/lock', [['Lock after', 'timeout minutes screen saver'], ['Lock now', 'password']]),
+  ...on('control/time', [['Time zone', 'region clock'], ['Set by itself', 'ntp internet time'], ['First day of the week', 'calendar monday sunday']]),
+  ...on('control/printers', [['Add a printer', 'network ipp']]),
+  ...on('control/users', [['Another person', 'add account user']]),
+  ...on('control/firewall', [['Another port', 'open allow']]),
+  ...on('control/hotspot', [['Hotspot', 'tethering share internet']]),
+  ...on('control/updates', [['Look for updates', 'windows update upgrade']]),
+  ...on('control/permissions', [['What programs may use', 'camera microphone location privacy']]),
+];
+
+/** What only the Windows app finds: it has these parts, or does this. */
+const OF_WINDOWS = ['Clean invalid device data', 'Newer at the maker', 'Mouse, keyboard and controller', ...COMPONENTS.map(({ title }) => title)];
+const LINUX_COMPONENTS: Place[] = on('driverComponents', [
+  ['Vulkan drivers', 'graphics games mesa'],
+  ['Steam', 'games shop'],
+  ['Lutris', 'games launcher'],
+  ['Wine', 'windows programs games'],
+  ['GameMode', 'performance games'],
+  ['MangoHud', 'fps frames counter overlay'],
+  ['.NET Runtime 8', 'dotnet'],
+]);
+
+const EVERYWHERE = [...DRIVERS, ...COMPONENTS, ...WIDGETS, ...COLOURS, ...KEYS, ...SETTINGS];
+export const PLACES: Place[] = (LINUX ? [...LINUX_CONTROLS, ...LINUX_COMPONENTS, ...EVERYWHERE.filter(({ title }) => !OF_WINDOWS.includes(title))] : [...WINDOWS_CONTROLS, ...EVERYWHERE]).filter((place) => isHere(place.view));

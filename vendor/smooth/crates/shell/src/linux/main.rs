@@ -4,6 +4,8 @@ mod cards;
 mod carry;
 mod claude;
 mod clips;
+#[path = "../controls.rs"]
+mod controls;
 mod daily;
 #[cfg(feature = "hands")]
 mod hands;
@@ -27,6 +29,7 @@ mod search;
 mod state;
 mod tools;
 mod top;
+mod twin;
 #[path = "../ui.rs"]
 mod ui;
 #[path = "../views/mod.rs"]

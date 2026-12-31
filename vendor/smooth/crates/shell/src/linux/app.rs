@@ -9,11 +9,11 @@ use smooth_compose::glass::{self, Backdrop, Layer, Shadow};
 use smooth_compose::painter::{Painter, Pixmap};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::color::{accent, Color, Palette};
-use smooth_core::config::{Config, Island, Theme, Glass};
+use smooth_core::config::{Bar, MotionSpeed, MotionStyle, StartAt};
+use smooth_core::config::{Config, Glass, Island, Theme};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::{rect, Rect};
-use smooth_core::config::{Bar, MotionSpeed, MotionStyle};
 use smooth_motion::{Animated, Motion, Speed, Style};
 use smooth_platform as os;
 use std::cell::RefCell;
@@ -39,6 +39,8 @@ pub enum Msg {
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     Notes(os::notify::Event),
+    /// The bar of another screen wants something of a notification.
+    Asked(os::notify::Cmd),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
     /// Files with these words in their names.
@@ -300,6 +302,8 @@ pub struct App {
     pub changed: Vec<Part>,
     pub quit: bool,
     pub trial: bool,
+    /// The process that was in front.
+    fronted: u32,
     /// The compositor can blur what lies behind the glass.
     pub blurs: bool,
     pub lock: crate::lockcards::Lock,
@@ -309,42 +313,34 @@ pub struct App {
     pub in_place: bool,
     /// On a screen besides the main one, started by the bar of that.
     pub guest: bool,
+    pub twin: crate::twin::Twin,
+    /// The name of the screen this bar is on.
+    pub own: String,
     /// There is a bar on more than one screen: what is set at one is set at all.
     pub twins: bool,
     kept_at: Option<std::time::SystemTime>,
+    /// The first time that it runs here.
+    first: bool,
+    /// Its screen is not that of the laptop, and the number that screen has for `power`.
+    pub cabled: bool,
+    /// What its maker calls it.
+    pub model: String,
+    lamp: isize,
     /// Another one takes its place at once.
     pub followed: bool,
 }
 
-/// The page of the system settings of Plasma that is there for one of Windows. For what it has none for, all of them.
-fn page(address: &str) -> &'static str {
-    const PAGES: [(&str, &str); 24] = [
-        ("bluetooth", "kcm_bluetooth"),
-        ("personalization-background", "kcm_wallpaper"),
-        ("personalization-colors", "kcm_colors"),
-        ("connectabledevices", "kcm_kscreen"),
-        ("network", "kcm_networkmanagement"),
-        ("sound", "kcm_pulseaudio"),
-        ("volume", "kcm_pulseaudio"),
-        ("notifications", "kcm_notifications"),
-        ("power", "kcm_powerdevilprofilesconfig"),
-        ("battery", "kcm_powerdevilprofilesconfig"),
-        ("display", "kcm_kscreen"),
-        ("nightlight", "kcm_nightlight"),
-        ("personal", "kcm_lookandfeel"),
-        ("startupapps", "kcm_autostart"),
-        ("defaultapps", "kcm_componentchooser"),
-        ("mousetouchpad", "kcm_mouse"),
-        ("keyboard", "kcm_keyboard"),
-        ("easeofaccess", "kcm_access"),
-        ("regionlanguage", "kcm_regionandlang"),
-        ("dateandtime", "kcm_clock"),
-        ("yourinfo", "kcm_users"),
-        ("otherusers", "kcm_users"),
-        ("about", "kcm_about-distro"),
-        ("storagesense", "kcm_disks"),
-    ];
-    PAGES.iter().find(|p| address.contains(p.0)).map_or("", |p| p.1)
+/// Which one is ours has the number 0 for the views. `known`: its number, where there are several with a cable.
+fn own_first(all: Vec<os::power::Screen>, cabled: bool, known: Option<isize>) -> Vec<os::power::Screen> {
+    if !cabled {
+        return all;
+    }
+    let mut own: Vec<_> = all.into_iter().filter(|s| s.monitor != 0 && known.is_none_or(|k| k == s.monitor)).collect();
+    if own.len() != 1 {
+        return vec![];
+    }
+    own[0].monitor = 0;
+    own
 }
 fn config_file() -> std::path::PathBuf {
     os::util::data_dir().join("config.toml")
@@ -355,9 +351,17 @@ fn written() -> Option<std::time::SystemTime> {
 }
 
 impl App {
+    /// It has just been put in the place of the panels, and nothing was ever set.
+    pub fn greets(&mut self) {
+        if self.first && !self.st.cfg.general.welcomed {
+            self.first = false;
+            self.show(Some(What::Welcome(0)), self.from, Instant::now());
+        }
+    }
     pub fn new(post: Post, trial: bool, in_place: bool, guest: bool) -> os::Result<App> {
         // One program does what there is to do once; the others only show a bar on their screen.
         let (trial, alone) = (trial || guest, in_place && !guest);
+        let first = alone && !trial && written().is_none();
         let gfx = Gfx::new()?;
         let cfg = Config::load(&config_file());
         gfx.shared.set_family(&cfg.look.font);
@@ -375,9 +379,9 @@ impl App {
         std::thread::spawn(move || s(Msg::Settings(os::tasks::all())));
         if alone {
             let h = post.clone();
-            os::keys::start(Arc::new(move |()| h(Msg::Show(What::Start))));
+            os::keys::start(Arc::new(move |()| h(Msg::Hotkey("start".into()))));
             let k = post.clone();
-            os::keys::register(crate::point::hotkeys(), Arc::new(move |id| k(Msg::Hotkey(id))));
+            os::keys::register(crate::point::wanted(&st.cfg.general), Arc::new(move |id| k(Msg::Hotkey(id))));
         }
         let i = post.clone();
         let hear: os::Post<String> = Arc::new(move |name: String| {
@@ -391,6 +395,8 @@ impl App {
                 _ => None,
             } {
                 i(m);
+            } else if let Some(c) = os::notify::Cmd::named(&name) {
+                i(Msg::Asked(c));
             } else if let Some(t) = name.strip_prefix("island") {
                 i(Msg::Island(crate::parts::notch::Try::named(t.trim_start_matches('-'))));
             } else if let Some(w) = crate::panel(&name) {
@@ -401,7 +407,7 @@ impl App {
             os::serve::remote(hear);
         }
         os::apps::prefer(&st.cfg.look.icons);
-        let notes = (st.cfg.reads_notifications() && !guest).then(|| os::notify::start(Arc::new(move |n| f(Msg::Notes(n))), in_place));
+        let notes = (st.cfg.reads_notifications() && !guest).then(|| os::notify::start(Arc::new(move |n| f(Msg::Notes(n))), in_place)).or_else(|| guest.then(os::notify::forward));
         std::thread::spawn(move || {
             let mut was = os::apps::sign();
             c(Msg::Apps(os::apps::list(), os::apps::pinned()));
@@ -490,19 +496,29 @@ impl App {
             orders: vec![],
             post,
             trial,
+            fronted: 0,
             blurs: false,
             lock: Default::default(),
             hall: None,
             in_place,
             guest,
             twins: guest,
+            twin: Default::default(),
+            own: String::new(),
             kept_at: None,
+            first,
+            cabled: false,
+            model: String::new(),
+            lamp: 0,
             followed: false,
         };
         app.height = app.rest();
-        if !trial {
+        if !trial || guest {
             app.load_stash();
             app.load_day();
+            app.twin_begins();
+        }
+        if !trial {
             app.still_awake();
         }
         app.lock_changed();
@@ -654,6 +670,8 @@ impl App {
                     let k = (r.w / b.w as f32).min(r.h / b.h as f32);
                     p.image(b, r.center(b.w as f32 * k, b.h as f32 * k), 8.0, 1.0);
                 }
+                // Its icon is there instead.
+                None if self.st.wins.iter().any(|w| w.hwnd == *h && w.minimized) => {}
                 // Until there is a picture.
                 None => p.fill(*r, 9.0, self.st.pal.card),
             }
@@ -680,9 +698,17 @@ impl App {
         if let (Some(w), None) = (&self.open, grown) {
             let size = views::size(&self.st, sh, ctx, w);
             let r = match w {
-                What::Settings(_) | What::Switcher | What::Folder(_) => layout::middle(ctx, size),
+                What::Settings(_) | What::Welcome(_) | What::Switcher | What::Folder(_) => layout::middle(ctx, size),
                 What::Menu(_) => layout::at(&self.st, ctx, self.from.x, self.from.y, size),
                 // In the middle of the screen, above the dock, wherever its button is.
+                What::Start if matches!(self.st.cfg.bar.start_at, StartAt::Left | StartAt::Middle | StartAt::Right) => {
+                    let x = match self.st.cfg.bar.start_at {
+                        StartAt::Left => 0.0,
+                        StartAt::Middle => ctx.w / 2.0,
+                        _ => ctx.w,
+                    };
+                    layout::popover(&self.st, ctx, rect(x, self.from.y, 0.0, self.from.h), size)
+                }
                 What::Start if layout::split(&self.st) => layout::popover(&self.st, ctx, rect(ctx.w / 2.0, self.from.y, 0.0, self.from.h), size),
                 w if overlay::floats(&self.st, w) => layout::popover(&self.st, ctx, self.from, size),
                 _ => layout::above(&self.st, ctx, self.from, size, 10.0),
@@ -692,7 +718,7 @@ impl App {
         if let Some((w, at)) = &self.over {
             want.push((None, w.clone(), layout::at(&self.st, ctx, at.x, at.y, views::size(&self.st, sh, ctx, w))));
         }
-        if self.st.cfg.alerts.island && self.st.toast.is_some() && !self.st.notch_says() {
+        if self.st.cfg.alerts.island && self.st.toast.is_some() && !self.st.notch_says() && self.notes_here() {
             let (w, h) = views::size(&self.st, sh, ctx, &What::Note);
             // Below what is in the middle of the upper edge.
             let y = if layout::split(&self.st) { layout::HEAD_STRIP + 6.0 } else { 12.0 };
@@ -706,9 +732,27 @@ impl App {
         if let Some((t, from, bar)) = &self.near.tip {
             let w = What::Tip(t.clone());
             let size = views::size(&self.st, sh, ctx, &w);
-            want.push((None, w, layout::above(&self.st, ctx, *from, size, if *bar && self.st.cfg.bar.magnify && layout::split(&self.st) { 9.0 + crate::life::rises(&self.st) } else if *bar { 19.0 } else { 9.0 })));
+            want.push((
+                None,
+                w,
+                layout::above(
+                    &self.st,
+                    ctx,
+                    *from,
+                    size,
+                    if *bar && self.st.cfg.bar.magnify && layout::split(&self.st) {
+                        9.0 + crate::life::rises(&self.st)
+                    } else if *bar {
+                        19.0
+                    } else {
+                        9.0
+                    },
+                ),
+            ));
         }
         let (panel, island) = (self.motion.panel(), self.motion.island());
+        // A notification has a speed of its own.
+        let slowly = panel.map(|s| smooth_motion::Spring { omega: s.omega / notes::pace(self.st.cfg.alerts.island_speed), ..s });
         let mut old = std::mem::take(&mut self.pieces);
         for (i, what, r) in want {
             let round = views::radius(&what, r.h);
@@ -741,15 +785,26 @@ impl App {
                         // Out of what was clicked.
                         let f = match &self.over {
                             _ if tip => r.inset(r.w * 0.06, r.h * 0.1),
+                            // It comes down small and round.
+                            _ if what == What::Note => rect(ctx.w / 2.0 - 27.0, -60.0, 54.0, 54.0),
                             Some((w, at)) if *w == what => *at,
                             _ => self.from,
                         };
                         place = [f.x, f.y, f.w, f.h, f.h / 2.0].map(Animated::new);
                         place.iter_mut().zip(goal).for_each(|(a, g)| {
-                            a.go(now, g, panel);
+                            a.go(now, g, if what == What::Note { slowly } else { panel });
                         });
                     }
-                    Piece { island: i, what: what.clone(), place, page: self.page(&what, (r.w, r.h)), was: None, come: Fade { start: now, time: self.motion.content_in() }, dirty: false, slide: Animated::new(0.0) }
+                    Piece {
+                        island: i,
+                        what: what.clone(),
+                        place,
+                        page: self.page(&what, (r.w, r.h)),
+                        was: None,
+                        come: Fade { start: now, time: self.motion.content_in() },
+                        dirty: false,
+                        slide: Animated::new(0.0),
+                    }
                 }
             };
             (p.what, p.dirty) = (what, false);
@@ -832,6 +887,7 @@ impl App {
         let before = self.st.now;
         self.st.now = os::util::local_now();
         self.agree();
+        self.twin_tick(now);
         self.point_tick(now);
         self.life_tick(now);
         self.lock_tick(now);
@@ -930,7 +986,21 @@ impl App {
     }
     /// How long until `tick` has something to do, if that is before the next second.
     pub fn next(&self, now: Instant) -> Option<Duration> {
-        let all = [self.st.shot.map(|s| s.until), self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.towns_at, self.save_at, self.next_look(), self.top_next(), self.cards_next(), self.point_next(), self.life_next(), self.lock.at, self.tidy_at, self.late.as_ref().and(self.loud_at).map(|t| t + Duration::from_millis(400))];
+        let all = [
+            self.st.shot.map(|s| s.until),
+            self.st.volume_until,
+            self.st.toast.as_ref().map(|t| t.until),
+            self.towns_at,
+            self.save_at,
+            self.next_look(),
+            self.top_next(),
+            self.cards_next(),
+            self.point_next(),
+            self.life_next(),
+            self.lock.at,
+            self.tidy_at,
+            self.late.as_ref().and(self.loud_at).map(|t| t + Duration::from_millis(400)),
+        ];
         all.into_iter().flatten().map(|t| t.saturating_duration_since(now) + Duration::from_millis(5)).min()
     }
     pub fn quiet(&self) -> bool {
@@ -987,6 +1057,10 @@ impl App {
         let st = &mut self.st;
         let what = match m {
             Msg::Slow(battery, screens, mode) => {
+                let several = self.cabled && screens.iter().filter(|s| s.monitor != 0).count() > 1;
+                let known = several.then(|| os::power::number_of(&self.model)).flatten();
+                self.lamp = if self.cabled { known.or(screens.iter().map(|s| s.monitor).find(|m| *m != 0)).unwrap_or(0) } else { 0 };
+                let screens = own_first(screens, self.cabled, known);
                 if (st.battery, &st.screens, st.mode) == (battery, &screens, mode) {
                     return;
                 }
@@ -1058,6 +1132,20 @@ impl App {
                 st.players = p;
                 topic::PLAYERS
             }
+            Msg::Asked(c) => {
+                if let Some(to) = &self.notes {
+                    let _ = to.send(c);
+                }
+                match c {
+                    os::notify::Cmd::Clear => {
+                        st.notes.clear();
+                        st.line.clear();
+                    }
+                    os::notify::Cmd::Press(id) | os::notify::Cmd::Remove(id) | os::notify::Cmd::Button(id, _) => self.dismiss(id, now),
+                    _ => {}
+                }
+                topic::NOTES | topic::PILL
+            }
             Msg::Notes(os::notify::Event::Denied) => {
                 st.notes_denied = true;
                 topic::NOTES
@@ -1080,6 +1168,9 @@ impl App {
                     let k = format!("{}{}", crate::icons::FACE, f.path);
                     st.icons.borrow_mut().remove(&k);
                     self.asked.remove(&k);
+                }
+                if self.twins && !self.guest {
+                    os::notify::share(&all);
                 }
                 st.notes = all;
                 let rings = self.st.notch.call.as_ref().map(|c| c.call.id);
@@ -1270,6 +1361,7 @@ impl App {
                 if st.cfg.bar.clone().tray_seen(&there) {
                     self.set(|c| drop(c.bar.tray_seen(&there)));
                 }
+                self.voice_look();
                 topic::ALL
             }
             Msg::Tray(_) => return,
@@ -1320,10 +1412,26 @@ impl App {
             };
             st.owner.insert(w.hwnd, id);
         }
+        if st.active != active && (!self.trial || self.guest) {
+            self.near.keep_at = Some(now + crate::point::KEEP);
+        }
         (st.wins, st.active, st.attention) = (list, active, attention.into_iter().collect());
+        if !self.trial {
+            // For the frames per second in the utility window.
+            let pid = st.wins.iter().find(|w| w.hwnd == st.active).map_or(0, |w| w.pid);
+            if std::mem::replace(&mut self.fronted, pid) != pid {
+                os::frames::front(pid);
+            }
+        }
         if st.wins.iter().any(|w| w.hwnd == active) || self.open.is_none() {
             st.front = active;
         }
+        // For the screen time. With no window in front, as over the desktop, the last one keeps counting, as on Windows.
+        let front = st.owner.get(&st.active).filter(|id| !id.is_empty()).cloned();
+        if front.is_some() && !self.guest {
+            self.count_time(front);
+        }
+        self.browser_sized();
         self.tasks();
         if matches!(&self.open, Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
             return self.show(None, self.from, now);
@@ -1793,7 +1901,7 @@ impl App {
             }
             Slide::Brightness(m) => {
                 self.st.screens.iter_mut().filter(|x| x.monitor == *m).for_each(|x| x.level = v);
-                os::power::wish_brightness(*m, v);
+                os::power::wish_brightness(if *m == 0 { self.lamp } else { *m }, v);
             }
             Slide::Seek => {
                 if let Some(t) = &mut self.st.track {
@@ -1841,7 +1949,12 @@ impl App {
     pub fn set(&mut self, change: impl FnOnce(&mut Config)) {
         let town = self.st.cfg.weather.town.clone();
         let words = self.st.cfg.general.language.clone();
+        let keys = |c: &Config| (c.general.win_key, c.general.alt_tab, c.general.clips_key);
+        let had = keys(&self.st.cfg);
         change(&mut self.st.cfg);
+        if keys(&self.st.cfg) != had && self.in_place && !self.guest && !self.trial {
+            os::keys::allow(crate::point::wanted(&self.st.cfg.general));
+        }
         if self.guest && !self.st.cfg.general.replace_taskbar {
             self.st.cfg.general.replace_taskbar = true;
             std::thread::spawn(|| os::serve::show("quit"));
@@ -1886,6 +1999,9 @@ impl App {
         self.near.tip = None;
         if w != Some(What::Switcher) && self.open == Some(What::Switcher) {
             self.st.switch.clear();
+        }
+        if matches!(self.open, Some(What::Welcome(_))) && !matches!(w, Some(What::Welcome(_))) && !self.st.cfg.general.welcomed {
+            self.set(|c| c.general.welcomed = true);
         }
         self.leave_field();
         self.from = from;
@@ -2010,26 +2126,19 @@ impl App {
                 os::apps::run("plasma-discover", vec!["--mode".into(), if u.contains("update") { "Update" } else { "Installed" }.into()]);
                 close = true;
             }
-            Act::Url(u) if u.starts_with("ms-settings") => {
-                os::apps::settings(page(&u));
+            // The utility window has pages of its own for the settings of the system.
+            Act::Url(u) | Act::Setting(u) if crate::controls::page(&u).is_some_and(os::apps::control) => close = true,
+            Act::Url(u) | Act::Setting(u) if u.starts_with("ms-settings") || u.starts_with("kcm_") => {
+                // Something only Plasma has, or the bar is installed without the utility.
+                os::apps::settings(if u.starts_with("kcm_") { &u } else { "" });
                 close = true;
             }
-            Act::Url(u) | Act::Setting(u) if u.starts_with("kcm_") => {
-                os::apps::settings(&u);
-                close = true;
-            }
-            Act::Url(u) if u == "services.msc" => {
-                // Plasma has a page for them only if that was installed.
-                let page = ["/usr/share/applications/kcm_systemd.desktop", "/usr/share/applications/org.kde.kcm_systemd.desktop"].iter().any(|p| std::path::Path::new(p).is_file());
-                if page { os::apps::settings("kcm_systemd") } else { os::apps::launch("org.kde.plasma-systemmonitor") }
+            Act::Url(u) if u == "services.msc" || u == "taskmgr.exe" => {
+                os::apps::launch("org.kde.plasma-systemmonitor");
                 close = true;
             }
             Act::Url(u) if u == "windowsdefender:" => {
-                os::apps::settings("kcm_screenlocker");
-                close = true;
-            }
-            Act::Url(u) if u == "taskmgr.exe" => {
-                os::apps::launch("org.kde.plasma-systemmonitor");
+                os::apps::settings("kcm_firewall");
                 close = true;
             }
             Act::Url(u) if u.starts_with("ms-screenclip:") => {
@@ -2386,7 +2495,7 @@ impl App {
     fn look_for_files(&self, q: String) {
         static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let turn = LAST.fetch_add(1, SeqCst) + 1;
-        if q.chars().count() < 2 {
+        if q.chars().count() < 2 || !self.st.cfg.search.files {
             return;
         }
         let post = self.post.clone();

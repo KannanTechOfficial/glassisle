@@ -139,11 +139,9 @@ export function ProcessesPage() {
   };
 
   const setPriority = (row: Row, priority: Priority) => {
-    void Promise.allSettled(row.pids.map((pid) => invoke('process_set_priority', { pid, priority }))).then((results) => {
-      const failed = results.find((result) => result.status === 'rejected');
-      if (failed) notify('high', 'Priority not changed', messageOf((failed as PromiseRejectedResult).reason));
-      else notify('low', 'Priority changed', `${row.name} now runs at ${priority.replace(/([A-Z])/g, ' $1').toLowerCase()} priority.`);
-    });
+    invoke('process_set_priority', { pids: row.pids, priority })
+      .then(() => notify('low', 'Priority changed', `${row.name} now runs at ${priority.replace(/([A-Z])/g, ' $1').toLowerCase()} priority.`))
+      .catch((err) => notify('high', 'Priority not changed', messageOf(err)));
   };
 
   const entries: MenuEntry[] = menu

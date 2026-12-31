@@ -193,6 +193,56 @@ pub fn trim(p: Pixels) -> Pixels {
 pub fn load(path: &str, max: u32) -> Result<Pixels> {
     small(image::ImageReader::open(path)?.with_guessed_format()?, max)
 }
+/// The first page of a PDF, or a picture from near the beginning of a video. Slow: another program makes it.
+pub fn glimpse(path: &str, max: u32) -> Option<Pixels> {
+    let end = path.rsplit('.').next()?.to_lowercase();
+    let size = max.to_string();
+    let file = format!("file:{path}");
+    let scale = format!("scale={max}:{max}:force_original_aspect_ratio=decrease");
+    let args: Vec<&str> = match end.as_str() {
+        "pdf" => vec!["5", "pdftoppm", "-png", "-singlefile", "-f", "1", "-l", "1", "-scale-to", &size, path],
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "mpg" | "mpeg" | "ogv" | "wmv" => {
+            vec![
+                "8",
+                "ffmpeg",
+                "-nostdin",
+                "-loglevel",
+                "quiet",
+                "-protocol_whitelist",
+                "file",
+                "-ss",
+                "2",
+                "-i",
+                &file,
+                "-frames:v",
+                "1",
+                "-an",
+                "-vf",
+                &scale,
+                "-f",
+                "image2pipe",
+                "-c:v",
+                "png",
+                "-",
+            ]
+        }
+        _ => return None,
+    };
+    if !path.starts_with('/') {
+        return None;
+    }
+    let ask = |args: &[&str]| {
+        std::process::Command::new("timeout").args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok().map(|o| o.stdout).filter(|o| !o.is_empty())
+    };
+    let said = ask(&args).or_else(|| {
+        // It is shorter than that.
+        let at = args.iter().position(|a| *a == "-ss")?;
+        let mut first = args.clone();
+        first[at + 1] = "0";
+        ask(&first)
+    })?;
+    decode(&said, max).ok()
+}
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     small(image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?, max)
 }

@@ -49,6 +49,24 @@ pub fn first() -> Option<String> {
     let on = v["outputs"].as_array()?.iter().filter(|o| o["enabled"] == true && o["priority"].as_u64().is_some_and(|p| p > 0));
     on.min_by_key(|o| o["priority"].as_u64())?["name"].as_str().map(str::to_string)
 }
+/// How Plasma counts the screen with that name: 0 is the main one.
+pub fn number(name: &str) -> Option<u32> {
+    let said = super::run::ask("timeout", &["3", "kscreen-doctor", "-j"])?;
+    let v: Value = serde_json::from_str(said.get(said.find('{')?..)?).ok()?;
+    placed(&v, name)
+}
+/// Not every screen that is on has a priority: those without one come last.
+fn placed(v: &Value, name: &str) -> Option<u32> {
+    let mut on: Vec<&Value> = v["outputs"].as_array()?.iter().filter(|o| o["enabled"] == true).collect();
+    on.sort_by_key(|o| o["priority"].as_u64().filter(|p| *p > 0).unwrap_or(u64::MAX));
+    on.iter().position(|o| o["name"] == name)?.try_into().ok()
+}
+#[cfg(test)]
+#[test]
+fn screens_are_counted_as_plasma_does() {
+    let v = serde_json::json!({"outputs": [{"name": "A", "enabled": true, "priority": 0}, {"name": "B", "enabled": true, "priority": 1}, {"name": "C", "enabled": false, "priority": 2}]});
+    assert_eq!((placed(&v, "B"), placed(&v, "A"), placed(&v, "C")), (Some(0), Some(1), None));
+}
 fn shown(all: &[Output]) -> Option<Show> {
     let first = all.first()?;
     match (first.on, all[1..].iter().any(|o| o.on)) {

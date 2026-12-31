@@ -19,8 +19,8 @@ use windows::Management::Deployment::PackageManager;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Services::*;
 use windows::Win32::System::WinRT::RoActivateInstance;
-use windows_collections::IVectorView;
 use windows::Win32::UI::Shell::FOLDERID_Downloads;
+use windows_collections::IVectorView;
 
 /// How often while something is downloading, while something only waits, and while there is nothing.
 const STEP: Duration = Duration::from_secs(2);
@@ -280,7 +280,10 @@ impl Procs {
         let before = std::mem::take(&mut self.written);
         self.written = list.iter().map(|p| (p.0, p.2)).collect();
         let secs = self.secs;
-        self.all = list.into_iter().map(|(pid, file, w)| Proc { pid, file: file.to_lowercase(), write: before.get(&pid).filter(|_| secs > 0.2).map_or(0.0, |b| w.saturating_sub(*b) as f64 / secs) }).collect();
+        self.all = list
+            .into_iter()
+            .map(|(pid, file, w)| Proc { pid, file: file.to_lowercase(), write: before.get(&pid).filter(|_| secs > 0.2).map_or(0.0, |b| w.saturating_sub(*b) as f64 / secs) })
+            .collect();
     }
     fn runs(&self, file: &str) -> bool {
         self.all.iter().any(|p| p.file == file)
@@ -351,7 +354,13 @@ impl Manifest {
     fn parse(t: &str) -> Option<Manifest> {
         let one = |k| vdf(t, k).into_iter().next();
         let number = |k| one(k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        Some(Manifest { name: one("name")?.to_string(), flags: one("StateFlags")?.parse().ok()?, to_download: number("BytesToDownload"), downloaded: number("BytesDownloaded"), to_stage: number("BytesToStage") })
+        Some(Manifest {
+            name: one("name")?.to_string(),
+            flags: one("StateFlags")?.parse().ok()?,
+            to_download: number("BytesToDownload"),
+            downloaded: number("BytesDownloaded"),
+            to_stage: number("BytesToStage"),
+        })
     }
     /// Installed, and nothing is asked of it.
     fn done(&self) -> bool {
@@ -483,7 +492,8 @@ impl Steam {
             return;
         }
         let Some(root) = reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath").map(PathBuf::from) else { return };
-        let mut ids: HashSet<u32> = reg_keys(HKEY_CURRENT_USER, STEAM_APPS).iter().filter_map(|k| k.parse().ok()).filter(|id| reg_u32(HKEY_CURRENT_USER, &format!(r"{STEAM_APPS}\{id}"), "Updating") == Some(1)).collect();
+        let mut ids: HashSet<u32> =
+            reg_keys(HKEY_CURRENT_USER, STEAM_APPS).iter().filter_map(|k| k.parse().ok()).filter(|id| reg_u32(HKEY_CURRENT_USER, &format!(r"{STEAM_APPS}\{id}"), "Updating") == Some(1)).collect();
         ids.extend(&self.seen);
         if ids.is_empty() {
             return;

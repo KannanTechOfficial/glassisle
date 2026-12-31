@@ -1,4 +1,4 @@
-import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, ShieldCheck, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
+import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
@@ -12,8 +12,8 @@ import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import { issueCount, updateCount, useDriverStore } from '../../stores/driverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { WidgetsLogo } from '../widgets/WidgetsLogo';
-import { WidgetNav, WidgetsCard } from './WidgetNav';
-import { Label, NavItem } from './NavItem';
+import { NavGroups, WidgetNav, WidgetsCard } from './WidgetNav';
+import { Label, NavItem, useInSight } from './NavItem';
 import type { ViewId } from '../../types/models';
 import { GROUP_LABEL, GROUP_ORDER, ROUTES, routeFor } from '../app-shell/routes';
 import type { AppMode, RouteDef, RouteGroup } from '../app-shell/routes';
@@ -53,6 +53,11 @@ const GROUP_ICON: Record<RouteGroup, typeof Gauge> = {
   see: PanelsTopLeft,
   open: PanelsTopLeft,
   work: PanelsTopLeft,
+  connect: Settings2,
+  hardware: Settings2,
+  feel: Settings2,
+  people: Settings2,
+  pc: Settings2,
   system: Wrench,
 };
 
@@ -64,6 +69,7 @@ const GROUP_ICON: Record<RouteGroup, typeof Gauge> = {
  */
 function TreeChild({ route, last, active, badge, onSelect }: { route: RouteDef; last: boolean; active: boolean; badge: string | undefined; onSelect: () => void }) {
   const fresh = useNewOn({ view: route.id });
+  const item = useInSight(active);
   return (
     <li className="relative pl-[18px]">
       {!last && <span aria-hidden className="absolute bottom-0 left-0 top-0 w-px" style={{ background: 'var(--tree-line)' }} />}
@@ -73,6 +79,7 @@ function TreeChild({ route, last, active, badge, onSelect }: { route: RouteDef; 
         style={{ borderColor: 'var(--tree-line)' }}
       />
       <button
+        ref={item}
         type="button"
         onClick={onSelect}
         aria-current={active ? 'page' : undefined}
@@ -143,16 +150,17 @@ const MODES: { mode: AppMode; label: string; short: string; icon: typeof LayoutG
   { mode: 'utility', label: 'Utility', short: 'Utility', icon: LayoutGrid },
   { mode: 'drivers', label: 'Driver Updater', short: 'Drivers', icon: Rocket },
   { mode: 'widgets', label: 'Widgets', short: 'Widgets', icon: PanelsTopLeft },
+  { mode: 'controls', label: 'System settings', short: 'System', icon: Settings2 },
 ];
 /** Those this edition has pages for. */
 const HERE = MODES.filter(({ mode }) => ROUTES.some((route) => route.mode === mode));
 
 /**
- * Utility / Driver Updater / Widgets switch. Wide: a pill with the labels and
+ * Utility / Driver Updater / Widgets / System switch. Wide: a pill with the labels and
  * a gliding thumb. Narrow: stacked icon buttons with the same thumb.
  */
 function ModeSwitch({ expanded }: { expanded: boolean }) {
-  const fresh = { utility: useNewOn({ mode: 'utility' }), drivers: useNewOn({ mode: 'drivers' }), widgets: useNewOn({ mode: 'widgets' }) };
+  const fresh = { utility: useNewOn({ mode: 'utility' }), drivers: useNewOn({ mode: 'drivers' }), widgets: useNewOn({ mode: 'widgets' }), controls: useNewOn({ mode: 'controls' }) };
   const mode = useUiStore((s) => s.mode);
   const switchMode = useUiStore((s) => s.switchMode);
   const driverIssues = issueCount(useDriverStore((s) => s.report));
@@ -172,13 +180,14 @@ function ModeSwitch({ expanded }: { expanded: boolean }) {
             role="radio"
             aria-checked={active}
             aria-label={fresh[value] > 0 ? `${label}, ${fresh[value]} new` : label}
-            title={expanded && short !== label ? label : undefined}
+            title={expanded && (short !== label || !active) ? label : undefined}
             onClick={() => switchMode(value)}
             className={cn(
               'relative flex min-w-0 items-center justify-center gap-1 rounded-[10px] text-[11.5px] font-semibold outline-none transition-colors',
               // Row (wide): share the width. Column (collapsed rail): a fixed
               // full-width button; flex-1 there would zero its height.
-              expanded ? 'h-8 flex-1' : 'h-9 w-full shrink-0',
+              // Four names don't fit next to each other: the open one has its name.
+              expanded ? cn('h-8', active ? 'flex-[2.2]' : 'flex-1') : 'h-9 w-full shrink-0',
               active ? 'text-text' : 'text-faint hover:text-text',
               fresh[value] > 0 && 'is-new',
             )}
@@ -197,7 +206,7 @@ function ModeSwitch({ expanded }: { expanded: boolean }) {
             ) : (
               <Icon size={14} strokeWidth={active ? 2.2 : 1.9} className={cn('relative shrink-0', active && 'text-accent')} aria-hidden />
             )}
-            {expanded && <span className="relative truncate">{short}</span>}
+            {expanded && (active || HERE.length < 4) && <span className="relative truncate">{short}</span>}
             <NewCount count={fresh[value]} className="absolute -right-1 -top-1.5 z-10" />
             {value === 'drivers' && driverIssues > 0 && fresh.drivers === 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />}
           </button>
@@ -328,7 +337,8 @@ export function Sidebar() {
             )}
           >
           {mode === 'widgets' && <WidgetNav view={view} expanded={expanded} onSelect={select} />}
-          {mode !== 'widgets' && GROUP_ORDER[mode].map((group) => {
+          {mode === 'controls' && <NavGroups groups={GROUP_ORDER.controls} view={view} expanded={expanded} onSelect={select} first />}
+          {mode !== 'widgets' && mode !== 'controls' && GROUP_ORDER[mode].map((group) => {
             const routes = ROUTES.filter((route) => route.group === group);
             // Top-level pages (Dashboard) and the narrow rail are flat lists.
             if (group === 'home' || !expanded) {

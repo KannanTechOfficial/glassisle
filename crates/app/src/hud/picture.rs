@@ -14,6 +14,10 @@ pub const GREEN: Rgb = [0x7d, 0xff, 0x6b];
 pub const CYAN: Rgb = [0x5c, 0xe1, 0xff];
 pub const YELLOW: Rgb = [0xff, 0xd8, 0x4d];
 
+/// The glass of the keys, and what is written on a light pressed one.
+pub const GLASS: Rgb = [24, 27, 36];
+const INK: Rgb = [0x0b, 0x0d, 0x12];
+
 /// The shadows behind the letters: how wide, how much lower and how dark.
 pub const SHADOWS: [(f32, f32, f32); 2] = [(3.0, 0.0, 0.6), (1.0, 1.0, 0.9)];
 
@@ -133,6 +137,17 @@ impl Picture {
     #[cfg(all(test, windows))]
     pub fn pixels(&self) -> &[u8] {
         &self.px
+    }
+}
+
+/// Fill and ink of a pressed key.
+pub fn pressed_of(color: &str, palette: &Palette) -> (Rgb, Rgb) {
+    match color {
+        "white" => (WHITE, INK),
+        "green" => (GREEN, INK),
+        "cyan" => (CYAN, INK),
+        "yellow" => (YELLOW, INK),
+        _ => (palette.pressed, WHITE),
     }
 }
 

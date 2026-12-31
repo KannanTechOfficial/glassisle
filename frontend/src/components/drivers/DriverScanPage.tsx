@@ -1,7 +1,9 @@
 import { CheckCircle2, Clock, CloudOff, Download, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
+import { invoke } from '../../lib/bridge';
 import { cn } from '../../lib/cn';
+import { LINUX } from '../../lib/edition';
 import { formatRelative } from '../../lib/time';
 import { notify } from '../../stores/notificationStore';
 import { makerUpdates, updateCount, useDriverStore } from '../../stores/driverStore';
@@ -60,6 +62,11 @@ export function DriverScanPage() {
   const [restorePoint, setRestorePoint] = useState(true);
   const [showVirtual, setShowVirtual] = useState(false);
   const [confirm, setConfirm] = useState<DriverOffer[] | null>(null);
+
+  useEffect(() => {
+    // Without the program for it, it is not asked for: the installation would stop there.
+    if (LINUX) invoke<boolean>('restore_point_possible').then((can) => { if (!can) setRestorePoint(false); }).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     void loadLast();

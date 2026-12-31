@@ -32,7 +32,16 @@ export interface ReadyInfo {
   micaAvailable?: boolean;
 }
 
+/** The settings of the system on pages of the app (matches `core_control::PAGES`). */
+export const CONTROL_IDS = [
+  'bluetooth', 'network', 'sound', 'screens', 'night', 'battery', 'mouse', 'keyboard', 'printers',
+  'looks', 'windows', 'access', 'users', 'lock', 'firewall', 'defaults', 'time', 'about',
+  'hotspot', 'drives', 'updates', 'permissions', 'containers', 'snapshots', 'automations',
+] as const;
+export type ControlId = (typeof CONTROL_IDS)[number];
+
 export type ViewId =
+  | `control/${ControlId}`
   | 'dashboard'
   | 'performance'
   | 'overlay'

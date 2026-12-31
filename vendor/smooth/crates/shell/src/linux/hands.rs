@@ -66,6 +66,20 @@ pub fn run(what: &str) -> Result<(), String> {
                 }
                 f.button(0x110, 0);
             }
+            // A finger: it comes, goes along, and leaves.
+            ("touch", [x, y, to_x, to_y]) => {
+                f.touch_down(0, *x, *y);
+                f.touch_frame();
+                for i in 1..=10 {
+                    let part = f64::from(i) / 10.0;
+                    queue.roundtrip(&mut Hands).map_err(|e| e.to_string())?;
+                    std::thread::sleep(Duration::from_millis(16));
+                    f.touch_motion(0, x + (to_x - x) * part, y + (to_y - y) * part);
+                    f.touch_frame();
+                }
+                f.touch_up(0);
+                f.touch_frame();
+            }
             _ => return Err(format!("not known: {step}")),
         }
         queue.roundtrip(&mut Hands).map_err(|e| e.to_string())?;

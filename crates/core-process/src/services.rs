@@ -646,7 +646,15 @@ mod linux {
         if now == StartType::Disabled && start != StartType::Disabled {
             systemctl(&["unmask", &unit])?;
         }
-        systemctl(&[verb, &unit]).map(drop)
+        systemctl(&[verb, &unit])?;
+        // For one that says nothing about it, `enable` changes nothing and is content.
+        if verb == "enable" && read_start_type(name)? != StartType::Automatic {
+            return Err(
+                "This service cannot start by itself: another one starts it when it is needed"
+                    .to_owned(),
+            );
+        }
+        Ok(())
     }
 }
 

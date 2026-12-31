@@ -231,7 +231,11 @@ impl Sampler {
                 package_watts: shared.cpu_power_watts.map_or_else(
                     || {
                         Metric::unavailable(
-                            "Windows doesn't report CPU power. Run MSI Afterburner in the background and it shows here",
+                            if cfg!(windows) {
+                                "Windows doesn't report CPU power. Run MSI Afterburner in the background and it shows here"
+                            } else {
+                                "Linux tells the power of the processor only to administrators"
+                            },
                         )
                     },
                     Metric::available,

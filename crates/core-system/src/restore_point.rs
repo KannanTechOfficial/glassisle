@@ -48,6 +48,11 @@ pub fn create(description: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Can one be made? Windows says so only when it is asked for one.
+pub fn possible() -> bool {
+    cfg!(windows) || std::path::Path::new("/usr/bin/timeshift").is_file()
+}
+
 #[cfg(not(windows))]
 pub fn create(description: &str) -> Result<(), String> {
     let program = std::path::Path::new("/usr/bin/timeshift");

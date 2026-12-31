@@ -9,6 +9,7 @@
 //! into other programs; Windows posts the event to a thread here, which throws nearly all of them away after a few cheap
 //! questions). Once a second only while a call rings or such a window is being looked at.
 use crate::audio::{controls, enumerator};
+use crate::calling::*;
 use crate::image::Pixels;
 use crate::sqlite::Db;
 use crate::util::{process_path, thread};
@@ -17,7 +18,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use crate::calling::*;
 use windows::core::w;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
@@ -50,7 +50,13 @@ pub enum Cmd {
     /// Whether anybody wants to know.
     On(bool),
     /// A notification came: its application, title and lines, id and picture. The notch passes them on.
-    Note { id: u32, aumid: String, title: String, body: String, face: Option<crate::image::Pixels> },
+    Note {
+        id: u32,
+        aumid: String,
+        title: String,
+        body: String,
+        face: Option<crate::image::Pixels>,
+    },
     NoteGone(u32),
     Answer(u64),
     Decline(u64),
@@ -757,7 +763,16 @@ mod tests {
 
     #[test]
     fn programs_are_known() {
-        for (id, name) in [(DISCORD, "Discord"), (WHATSAPP, "WhatsApp"), (TEAMS, "Teams"), (PHONE, "Phone Link"), (SIGNAL, "Signal"), ("TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm!t", "Telegram"), ("com.squirrel.slack.slack", "Slack"), (r"C:\x\Zoom\bin\Zoom.exe", "Zoom")] {
+        for (id, name) in [
+            (DISCORD, "Discord"),
+            (WHATSAPP, "WhatsApp"),
+            (TEAMS, "Teams"),
+            (PHONE, "Phone Link"),
+            (SIGNAL, "Signal"),
+            ("TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm!t", "Telegram"),
+            ("com.squirrel.slack.slack", "Slack"),
+            (r"C:\x\Zoom\bin\Zoom.exe", "Zoom"),
+        ] {
             assert_eq!(program_of(id).map(|p| p.name), Some(name), "{id}");
         }
         assert!(program_of("Chrome").is_none() && program_of("").is_none() && program_of("Microsoft.WindowsAlarms_8wekyb3d8bbwe!App").is_none());

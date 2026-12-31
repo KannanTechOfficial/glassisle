@@ -25,6 +25,9 @@ const PLAYS: Duration = Duration::from_millis(200);
 const AGAIN: Duration = Duration::from_millis(500);
 /// None is taken before the pointer has rested that long: KWin has the dock to move then.
 const STILL: Duration = Duration::from_millis(150);
+/// How long a window is in front before it is remembered, and how large.
+pub const KEEP: Duration = Duration::from_millis(1200);
+const KEPT: u32 = 360;
 /// The switcher shows many of them.
 const SELDOM: Duration = Duration::from_millis(900);
 
@@ -41,6 +44,8 @@ pub struct Point {
     quiet: Option<String>,
     pub shots: HashMap<isize, Rc<Bitmap>>,
     shoot_at: Option<Instant>,
+    /// When the window in front is remembered, for the time when it is put away and has no picture.
+    pub keep_at: Option<Instant>,
     /// When the pointer moved last.
     stirred: Option<Instant>,
     /// Pictures are being taken since then.
@@ -65,7 +70,7 @@ impl Point {
 impl App {
     pub fn point_next(&self) -> Option<Instant> {
         let p = &self.near;
-        [p.tip_at, p.leave_at, p.shoot_at, p.open_at].into_iter().flatten().min()
+        [p.tip_at, p.leave_at, p.shoot_at, p.keep_at, p.open_at].into_iter().flatten().min()
     }
     /// The pointer has moved. `hit`: the piece it is on, whether that is open, and what of it.
     pub fn pointed(&mut self, hit: Option<(usize, bool, Option<(Act, String)>)>, now: Instant) -> bool {
@@ -132,7 +137,7 @@ impl App {
                     }
                     Some(_) => {}
                     None => {
-                        if let Some(t) = tip.filter(|t| !t.is_empty()) {
+                        if let Some(t) = tip.filter(|t| !t.is_empty() && (!bar || self.st.cfg.bar.labels)) {
                             self.near.tip = Some((t, r, bar));
                             self.arrange(now);
                         }
@@ -158,6 +163,17 @@ impl App {
         }
         if self.near.shoot_at.take_if(|t| *t <= now).is_some() {
             self.shoot();
+        }
+        if self.near.keep_at.take_if(|t| *t <= now).is_some() && self.near.busy.is_none() {
+            let front = self.st.wins.iter().find(|w| w.hwnd == self.st.active && !w.minimized).map(|w| w.hwnd);
+            if let Some((h, uuid)) = front.and_then(|h| Some((h, self.uuids.get(&h)?.clone()))) {
+                let post = self.post.clone();
+                std::thread::spawn(move || {
+                    if let Some(p) = os::shots::bus().and_then(|c| os::shots::window(&c, &uuid, KEPT)) {
+                        post(Msg::Shot(h, p));
+                    }
+                });
+            }
         }
     }
     /// Take the pictures that are shown now.
@@ -355,6 +371,9 @@ impl App {
             }
             "switch-back" => self.switch(true, now),
             "quick" => toggle(self, What::Quick(Quick::Main)),
+            // The key alone, and only if it is to be ours.
+            "start" if !self.st.cfg.general.win_key => {}
+            "search" | "start" => toggle(self, What::Start),
             "day" => toggle(self, What::Day),
             "background" => toggle(self, What::Quick(Quick::Tray)),
             "sound" => toggle(self, What::Quick(Quick::Sound)),
@@ -365,6 +384,23 @@ impl App {
             _ => {}
         }
     }
+}
+/// The same, and whether the settings want it.
+pub fn wanted(g: &smooth_core::config::General) -> Vec<(os::keys::Hotkey, bool)> {
+    let on = |id: &str| match id {
+        "switch" | "switch-back" => g.alt_tab,
+        "clips" => g.clips_key,
+        // These have no key until somebody chooses one.
+        "home" | "island" | "awake" => true,
+        _ => g.win_key,
+    };
+    hotkeys()
+        .into_iter()
+        .map(|h| {
+            let is = on(&h.id);
+            (h, is)
+        })
+        .collect()
 }
 /// What can have a key of its own: its name for the system, that for people, and the key it asks for.
 pub fn hotkeys() -> Vec<os::keys::Hotkey> {
@@ -379,6 +415,7 @@ pub fn hotkeys() -> Vec<os::keys::Hotkey> {
     add("switch", tr("Switch windows"), ALT | TAB);
     // With Shift that key has another name.
     add("switch-back", &format!("{} (Shift)", tr("Switch windows")), ALT | SHIFT | (TAB + 1));
+    add("search", tr("Start and search"), META | 'S' as i32);
     add("quick", tr("Quick settings"), META | 'A' as i32);
     add("day", tr("Notifications"), META | 'N' as i32);
     add("background", tr("Apps in the background"), META | 'B' as i32);
@@ -594,7 +631,11 @@ impl App {
                 left = left.saturating_sub(c.len_utf8());
                 more
             };
-            if back { text.chars().rev().take_while(take).count() } else { text.chars().take_while(take).count() }
+            if back {
+                text.chars().rev().take_while(take).count()
+            } else {
+                text.chars().take_while(take).count()
+            }
         };
         let at = t.caret;
         let (before, after) = (many(t.before(at), gone.0, true), many(t.text.chars().skip(at).collect(), gone.1, false));

@@ -249,6 +249,20 @@ impl Tracker {
         }
     }
 
+    /// A key that is already known by its number here.
+    #[cfg(target_os = "linux")]
+    pub fn press(&mut self, code: u16, down: bool) {
+        self.set(code, down);
+    }
+
+    /// One turn of the wheel.
+    pub fn tick(&mut self, code: u16) {
+        if self.shown.binary_search(&code).is_ok() && !self.tapped.contains(&code) {
+            self.tapped.push(code);
+            self.changed = true;
+        }
+    }
+
     pub fn apply(&mut self, raw: Raw) {
         match raw {
             Raw::Key { make, flags, vkey } => {
@@ -283,15 +297,11 @@ impl Tracker {
                 }
                 // RI_MOUSE_WHEEL; the data is a signed distance.
                 if buttons & 0x0800 != 0 && data != 0 {
-                    let code = if (data as i16) > 0 {
+                    self.tick(if (data as i16) > 0 {
                         WHEEL_UP
                     } else {
                         WHEEL_DOWN
-                    };
-                    if self.shown.binary_search(&code).is_ok() && !self.tapped.contains(&code) {
-                        self.tapped.push(code);
-                        self.changed = true;
-                    }
+                    });
                 }
             }
         }

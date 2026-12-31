@@ -5,6 +5,7 @@ import { messageOf } from '../../lib/errors';
 import type { FileChange } from '../../lib/fileChange';
 import { formatBytes } from '../../lib/format';
 import { openPath } from '../../lib/links';
+import { isDriveRoot, nameOf, parentOf } from '../../lib/paths';
 import { notify } from '../../stores/notificationStore';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -17,12 +18,6 @@ export interface FileTarget {
   name: string;
   isDir: boolean;
   sizeBytes?: number;
-}
-
-function parentOf(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, '');
-  const index = trimmed.lastIndexOf('\\');
-  return index > 2 ? trimmed.slice(0, index) : trimmed.slice(0, index + 1);
 }
 
 async function copy(text: string, what: string) {
@@ -87,7 +82,7 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
           label: 'Rename',
           icon: PenLine,
           shortcut: 'F2',
-          disabled: /^[a-z]:\\?$/i.test(target.path),
+          disabled: isDriveRoot(target.path),
           onSelect: () => {
             setRenaming(target);
             setNewName(target.name);
@@ -102,7 +97,7 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
           icon: Trash2,
           shortcut: 'Del',
           danger: true,
-          disabled: /^[a-z]:\\?$/i.test(target.path),
+          disabled: isDriveRoot(target.path),
           onSelect: () => setDeleting(target),
         },
         { kind: 'separator', id: 'sep3' },
@@ -126,7 +121,7 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
       const newPath = await invoke<string>('file_rename', { path: renaming.path, newName });
       notify('low', 'Renamed', `${renaming.name} → ${newName.trim()}`);
       setRenaming(null);
-      onChanged?.({ kind: 'renamed', path: renaming.path, newPath, newName: newPath.split('\\').pop() ?? newName.trim() });
+      onChanged?.({ kind: 'renamed', path: renaming.path, newPath, newName: nameOf(newPath) });
     } catch (err) {
       setRenameError(messageOf(err));
     } finally {
@@ -220,10 +215,10 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
 
   /** The shortcuts the menu names, for a focused file row. */
   const onRowKeyDown = (file: FileTarget, event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Delete' && !/^[a-z]:\\?$/i.test(file.path)) {
+    if (event.key === 'Delete' && !isDriveRoot(file.path)) {
       event.preventDefault();
       setDeleting(file);
-    } else if (event.key === 'F2' && !/^[a-z]:\\?$/i.test(file.path)) {
+    } else if (event.key === 'F2' && !isDriveRoot(file.path)) {
       event.preventDefault();
       setRenaming(file);
       setNewName(file.name);

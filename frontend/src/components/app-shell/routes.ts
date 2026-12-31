@@ -1,50 +1,20 @@
 import {
-  Activity,
-  AppWindow,
-  ArchiveRestore,
-  Gamepad2,
-  Radar,
-  Stethoscope,
-  Bell,
-  BellRing,
-  Boxes,
-  CloudSun,
-  Cog,
-  Copy,
-  Eye,
-  FolderTree,
-  Gauge,
-  HardDrive,
-  History,
-  House,
-  Keyboard,
-  LayoutDashboard,
-  LayoutGrid,
-  LayoutPanelLeft,
-  PackageCheck,
-  ListChecks,
-  Palette,
-  PanelBottom,
-  Pill,
-  RefreshCw,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  Trash2,
-  Wrench,
-  Zap,
+  Accessibility, Activity, AppWindow, ArchiveRestore, BatteryCharging, Bell, BellRing, Bluetooth, Boxes, Clock, CloudSun, Cog, Container,
+  Copy, Download, Eye, FolderTree, Gamepad2, Gauge, Hand, HardDrive, History, House, Info, Keyboard, LayoutDashboard, LayoutGrid,
+  LayoutPanelLeft, ListChecks, Lock, Monitor, Moon, Mouse, PackageCheck, Palette, PanelBottom, Pill, Printer, Radar, RadioTower, RefreshCw,
+  ShieldCheck, SlidersHorizontal, Sparkles, Stethoscope, Trash2, Usb, Users, Volume2, Wifi, Workflow, Wrench, Zap,
 } from 'lucide-react';
 import { lazy } from 'react';
 import type { ComponentType, LazyExoticComponent } from 'react';
-import type { ViewId } from '../../types/models';
+import type { ControlId, ViewId } from '../../types/models';
 import { LINUX, STORE } from '../../lib/edition';
 
 export type NavIcon = ComponentType<{ size?: number; className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>;
 
-export type RouteGroup = 'home' | 'monitor' | 'storage' | 'clean' | 'optimize' | 'activity' | 'drivers' | 'care' | 'desktop' | 'see' | 'open' | 'work' | 'system';
+export type RouteGroup = 'home' | 'monitor' | 'storage' | 'clean' | 'optimize' | 'activity' | 'drivers' | 'care' | 'desktop' | 'see' | 'open' | 'work' | 'connect' | 'hardware' | 'feel' | 'people' | 'pc' | 'system';
 
 /** The sections of the app; each has its own sidebar. Settings is shared. */
-export type AppMode = 'utility' | 'drivers' | 'widgets';
+export type AppMode = 'utility' | 'drivers' | 'widgets' | 'controls';
 
 export interface RouteDef {
   id: ViewId;
@@ -79,6 +49,11 @@ export const GROUP_LABEL: Record<RouteGroup, string> = {
   see: 'What you see',
   open: 'What opens',
   work: 'How it works',
+  connect: 'Connections',
+  hardware: 'Devices',
+  feel: 'Look and feel',
+  people: 'People and safety',
+  pc: 'This PC',
   system: 'System',
 };
 
@@ -87,10 +62,11 @@ export const GROUP_ORDER: Record<AppMode, RouteGroup[]> = {
   utility: ['home', 'monitor', 'storage', 'clean', 'optimize', 'activity'],
   drivers: ['drivers', 'care'],
   widgets: ['desktop', 'see', 'open', 'work'],
+  controls: ['connect', 'hardware', 'feel', 'people', 'pc'],
 };
 
 /** Page each mode opens on when you switch to it the first time. */
-export const MODE_HOME: Record<AppMode, ViewId> = { utility: 'dashboard', drivers: 'driverScan', widgets: 'widgets' };
+export const MODE_HOME: Record<AppMode, ViewId> = { utility: 'dashboard', drivers: 'driverScan', widgets: 'widgets', controls: 'control/network' };
 
 // Pages are code-split: each loads the first time it is opened.
 const named = <K extends string>(loader: () => Promise<Record<K, ComponentType>>, key: K) =>
@@ -109,7 +85,16 @@ const NOT_IN_THE_STORE: ViewId[] = [
  * Drivers are part of the kernel there, so there are no packages of them to back up, and the updates of the app come with
  * those of the system. No program may see the keys that are meant for another one.
  */
-const NOT_ON_LINUX: ViewId[] = ['keyboard', 'updater', 'driverBackup', 'widgetWindows'];
+const NOT_ON_LINUX: ViewId[] = ['updater', 'driverBackup', 'widgetWindows'];
+
+/** Windows lets nobody but its own settings choose what opens a file. */
+const ONLY_ON_LINUX: ViewId[] = ['control/defaults', 'control/snapshots'];
+
+/** A page with settings of the system. All of them are drawn by the same component. */
+const control = (id: ControlId, label: string, group: RouteGroup, icon: NavIcon, sub: string, keywords: string): RouteDef => ({
+  id: `control/${id}`, mode: 'controls', label, group, icon, lead: `${label}.`, sub, keywords: `system settings control ${keywords}`,
+  page: lazy(() => import('../controls/ControlPage').then((module) => ({ default: module.controlPage(id) }))),
+});
 
 const EVERY_ROUTE: RouteDef[] = [
   {
@@ -334,6 +319,31 @@ const EVERY_ROUTE: RouteDef[] = [
     keywords: 'widgets features list all colour picker color screenshot night light cast task manager batteries shortcuts gallery help',
     page: named(() => import('../widgets/InsidePage'), 'WidgetInsidePage'),
   },
+  control('network', 'Network', 'connect', Wifi, 'Wi-Fi, cable, VPN and proxy.', 'wifi wlan internet ethernet lan ip dns hotspot password qr share'),
+  control('bluetooth', 'Bluetooth', 'connect', Bluetooth, 'Connect, pair and remove devices.', 'headphones earbuds speaker mouse pair connect disconnect'),
+  control('hotspot', 'Hotspot', 'connect', RadioTower, 'Your internet for other devices.', 'tethering share wifi access point phone'),
+  control('sound', 'Sound', 'hardware', Volume2, 'Where it plays, and how loud.', 'audio volume speaker microphone output input mute mixer'),
+  control('screens', 'Screens', 'hardware', Monitor, 'Size, refresh rate and place.', 'display monitor resolution hz scale rotate second'),
+  control('night', 'Night light', 'hardware', Moon, 'Warmer colours in the evening.', 'blue light warm temperature sunset evening'),
+  control('battery', 'Battery and sleep', 'hardware', BatteryCharging, 'What happens when nobody uses it.', 'power energy suspend hibernate lid charge limit screen off idle'),
+  control('mouse', 'Mouse and touchpad', 'hardware', Mouse, 'Speed, scrolling and taps.', 'pointer cursor acceleration natural scroll tap click'),
+  control('keyboard', 'Keyboard', 'hardware', Keyboard, 'Languages and how keys behave.', 'layout language repeat caps num lock tamil input'),
+  control('printers', 'Printers', 'hardware', Printer, 'Add, remove and print.', 'print scanner paper cups jobs queue'),
+  control('drives', 'Drives', 'hardware', Usb, 'USB sticks and the health of disks.', 'usb eject mount unmount stick external disk smart health encrypted'),
+  control('looks', 'Look', 'feel', Palette, 'Colours, wallpaper, icons and letters.', 'theme dark light accent wallpaper background font cursor icons animation'),
+  control('windows', 'Windows and desktops', 'feel', AppWindow, 'How they open, snap and move.', 'virtual desktop snap tiling focus corners effects blur title'),
+  control('access', 'Accessibility', 'feel', Accessibility, 'Help with seeing, hearing and typing.', 'magnifier zoom sticky keys colour blind screen reader contrast'),
+  control('users', 'People', 'people', Users, 'The accounts of this PC.', 'account user name picture password login admin'),
+  control('lock', 'Lock screen', 'people', Lock, 'When it locks, and what is asked.', 'password screensaver sign in session timeout'),
+  control('firewall', 'Firewall', 'people', ShieldCheck, 'What may come in from outside.', 'security port ufw allow block'),
+  control('permissions', 'App permissions', 'people', Hand, 'Who may use the camera, microphone and files.', 'privacy camera microphone location screen recording snap flatpak'),
+  control('defaults', 'Default programs', 'pc', LayoutGrid, 'What opens what.', 'default apps browser mail pdf music video terminal'),
+  control('time', 'Time and language', 'pc', Clock, 'Clock, time zone and formats.', 'date timezone region locale format language clock'),
+  control('automations', 'Automations', 'pc', Workflow, 'When this happens, do that.', 'automatic rule schedule routine shortcut trigger when battery wifi time'),
+  control('updates', 'Updates', 'pc', Download, 'Everything that has a newer version.', 'upgrade apt snap flatpak firmware windows update security'),
+  control('containers', 'Containers', 'pc', Container, 'Docker and Podman.', 'docker podman start stop image server'),
+  control('snapshots', 'Restore points', 'pc', History, 'The system as it was before.', 'timeshift backup snapshot undo rollback'),
+  control('about', 'About this PC', 'pc', Info, 'Its name and what is in it.', 'hostname name processor memory system version kernel'),
   {
     id: 'settings', mode: 'shared', label: 'Settings', group: 'system', icon: Wrench,
     lead: 'Settings.', sub: 'Preferences and appearance.',
@@ -344,7 +354,7 @@ const EVERY_ROUTE: RouteDef[] = [
 
 /** Whether this edition has the page. */
 export const isHere = (id: ViewId): boolean =>
-  !(STORE && NOT_IN_THE_STORE.includes(id)) && !(LINUX && NOT_ON_LINUX.includes(id));
+  !(STORE && (NOT_IN_THE_STORE.includes(id) || id.startsWith('control/'))) && !(LINUX ? NOT_ON_LINUX : ONLY_ON_LINUX).includes(id);
 
 export const ROUTES = EVERY_ROUTE.filter((route) => isHere(route.id));
 
@@ -359,6 +369,6 @@ export function routeFor(id: ViewId): RouteDef {
 /** Where a page is, by the sidebar people know it from: "Widgets / Bar". */
 export function placeName(id: ViewId): string {
   const route = routeFor(id);
-  const section = { drivers: 'Driver Updater', widgets: 'Widgets', utility: GROUP_LABEL[route.group], shared: 'App' }[route.mode];
+  const section = { drivers: 'Driver Updater', widgets: 'Widgets', controls: 'System', utility: GROUP_LABEL[route.group], shared: 'App' }[route.mode];
   return `${section} / ${route.label}`;
 }

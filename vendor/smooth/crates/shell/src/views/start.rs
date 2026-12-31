@@ -13,11 +13,19 @@ fn wide(st: &State) -> bool {
     crate::layout::split(st)
 }
 fn cols(st: &State) -> usize {
-    if wide(st) { 8 } else { COLS }
+    if wide(st) {
+        8
+    } else {
+        COLS
+    }
 }
 /// Recent files next to each other.
 fn files(st: &State) -> usize {
-    if wide(st) { 3 } else { 2 }
+    if wide(st) {
+        3
+    } else {
+        2
+    }
 }
 const WIDE: f32 = 980.0;
 pub(crate) const TILE: f32 = 92.0;
@@ -48,7 +56,11 @@ pub fn used(st: &State, n: usize) -> Vec<String> {
 /// Those of the first row. One or two alone would leave a wide row empty.
 fn lately(st: &State) -> Vec<String> {
     let all = used(st, cols(st));
-    if wide(st) && all.len() < 3 { vec![] } else { all }
+    if wide(st) && all.len() < 3 {
+        vec![]
+    } else {
+        all
+    }
 }
 fn rows_of(st: &State, n: usize) -> f32 {
     n.div_ceil(cols(st)).max(1) as f32
@@ -423,7 +435,13 @@ pub(crate) fn keys(ui: &mut Ui, mut foot: Rect, all: &[(&str, &str)]) {
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let foot = a.cut_bottom(20.0);
-    keys(ui, foot, &[("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))]);
+    let all = [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))];
+    // Utility: nothing is started as administrator on Linux.
+    if cfg!(windows) {
+        keys(ui, foot, &all)
+    } else {
+        keys(ui, foot, &[all[0], all[2], all[3]])
+    }
     a.cut_bottom(12.0);
     let mut side = a.cut_right(a.w * 0.4);
     a.cut_right(14.0);

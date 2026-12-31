@@ -8,8 +8,8 @@ use smooth_core::config::Island;
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
-use smooth_core::stash::StashKind;
 use smooth_core::start::{StartPins, Tile, AMONG_ALL};
+use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{feeds, ics, lyrics, quickadd, store, usage};
 use smooth_platform as os;
@@ -216,18 +216,35 @@ impl App {
     pub fn save_day(&mut self) {
         self.looks.save = None;
         let u = std::mem::take(&mut self.looks.unsaved);
-        if self.trial {
+        if self.trial && !self.guest {
             return;
         }
+        let guest = self.guest;
         let st = &self.st;
         let done = [
             !u.todos || store::save(&file("todos.json"), &st.todos).is_ok(),
             !u.own || store::save(&file("events.json"), &st.own).is_ok(),
-            !u.used || store::save(&file("recent-apps.json"), &st.used).is_ok(),
-            !u.screen || store::save(&file("screen.json"), &st.screen).is_ok(),
+            guest || !u.used || store::save(&file("recent-apps.json"), &st.used).is_ok(),
+            guest || !u.screen || store::save(&file("screen.json"), &st.screen).is_ok(),
         ];
+        for (name, wrote) in [("todos.json", u.todos), ("events.json", u.own), ("recent-apps.json", u.used && !guest), ("screen.json", u.screen && !guest)] {
+            if wrote {
+                self.twin_wrote(name);
+            }
+        }
         if done.contains(&false) {
             eprintln!("something could not be written to {}", os::util::data_dir().display());
+        }
+    }
+    /// Was this changed here, and is not written yet?
+    pub fn unsaved(&self, name: &str) -> bool {
+        let u = &self.looks.unsaved;
+        match name {
+            "todos.json" => u.todos,
+            "events.json" => u.own,
+            "recent-apps.json" => u.used,
+            "screen.json" => u.screen,
+            _ => self.save_at.is_some(),
         }
     }
     fn save_in(&mut self, time: Duration) {
@@ -409,13 +426,11 @@ impl App {
                 self.gfx.shared.set_family(&self.st.cfg.look.font);
                 self.touch(topic::ALL);
             }
-            Field::FolderName => {
-                match self.st.naming_folder.take() {
-                    Some(Naming::Start(id)) => self.arrange_in(id >= AMONG_ALL, |p| p.rename(id, &t)),
-                    Some(Naming::Desk(n)) => self.name_card(n, &t),
-                    None => {}
-                }
-            }
+            Field::FolderName => match self.st.naming_folder.take() {
+                Some(Naming::Start(id)) => self.arrange_in(id >= AMONG_ALL, |p| p.rename(id, &t)),
+                Some(Naming::Desk(n)) => self.name_card(n, &t),
+                None => {}
+            },
             Field::Device => {
                 let Some(key) = self.st.naming.take() else { return };
                 let own = self.st.devices.iter().any(|d| d.key == key && d.name == t);

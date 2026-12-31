@@ -23,6 +23,56 @@ pub enum Mark {
     Deaf,
 }
 
+pub fn mark(p: &crate::image::Pixels) -> Mark {
+    let (mut solid, mut green, mut bright, mut red) = (0u32, 0u32, 0u32, 0u32);
+    let (mut left, mut right, mut top, mut bottom) = (p.w, 0, p.h, 0);
+    let (mut from, mut to) = (p.w, 0);
+    for (n, px) in p.bgra.as_chunks::<4>().0.iter().enumerate() {
+        let [b, g, r, a] = px.map(|v| v as i32);
+        if a < 128 {
+            continue;
+        }
+        solid += 1;
+        if g > r + 50 && g > b + 25 {
+            green += 1;
+            bright += (g >= 150) as u32;
+        }
+        if r.min(g).min(b) > 150 {
+            let x = n as u32 % p.w;
+            (from, to) = (from.min(x), to.max(x));
+        }
+        if r > g + 60 && r > b + 60 {
+            red += 1;
+            let (x, y) = (n as u32 % p.w, n as u32 / p.w);
+            (left, right, top, bottom) = (left.min(x), right.max(x), top.min(y), bottom.max(y));
+        }
+    }
+    // The stroke goes all across. A dot in the corner only says that there are messages.
+    let across = red * 50 > solid && (right + 1).saturating_sub(left) * 5 > p.w * 3 && (bottom + 1).saturating_sub(top) * 5 > p.h * 3;
+    if across {
+        // Headphones are wider than a microphone on its stand: at least 7 tenths against 6.
+        if (to + 1).saturating_sub(from) * 100 > p.w * 66 {
+            Mark::Deaf
+        } else {
+            Mark::Muted
+        }
+    } else if green * 20 > solid {
+        // Of the pale disc only its rim is solid, and that is dark.
+        if bright * 2 > green {
+            Mark::Talking
+        } else {
+            Mark::Open
+        }
+    } else {
+        Mark::Plain
+    }
+}
+/// Is this icon in the notification area that of the program with the call?
+pub fn is_its_icon(call: &Call, name: &str, tip: &str) -> bool {
+    let own = call.name.to_lowercase();
+    [name, tip].iter().any(|s| s.to_lowercase().contains(&own))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
     /// Its name, such as `Discord`, and the path of its program.
@@ -144,7 +194,8 @@ pub fn start(post: crate::Post<Option<Call>>) -> std::sync::mpsc::Sender<Cmd> {
             }
             // Listening is only for the picture of it.
             if seen && call.is_some() {
-                ear = ear.or_else(Ear::new);
+                // Its microphone may have been pulled out.
+                ear = ear.and_then(|mut e| matches!(e.child.try_wait(), Ok(None)).then_some(e)).or_else(Ear::new);
             } else {
                 ear = None;
             }
@@ -166,6 +217,24 @@ pub fn start(post: crate::Post<Option<Call>>) -> std::sync::mpsc::Sender<Cmd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_red_stroke_is_muted() {
+        let icon = |on: &dyn Fn(usize, usize) -> bool| {
+            let bgra = (0..256)
+                .flat_map(|n| {
+                    if on(n % 16, n / 16) {
+                        [60, 60, 230, 255]
+                    } else if (5..11).contains(&(n % 16)) {
+                        [255; 4]
+                    } else {
+                        [0; 4]
+                    }
+                })
+                .collect();
+            mark(&crate::image::Pixels { w: 16, h: 16, bgra })
+        };
+        assert_eq!((icon(&|x, y| x == y), icon(&|_, _| false)), (Mark::Muted, Mark::Plain));
+    }
     #[test]
     fn who_is_for_talking() {
         assert_eq!((app_of("/usr/share/discord/Discord"), app_of("firefox")), (Some("Discord"), None));

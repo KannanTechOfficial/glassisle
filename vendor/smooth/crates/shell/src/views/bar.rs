@@ -4,7 +4,6 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
-use smooth_platform::tray::Pace;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Gauge, Island, NoteSize};
@@ -13,6 +12,7 @@ use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
 use smooth_platform::downloads as os;
+use smooth_platform::tray::Pace;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
@@ -24,7 +24,11 @@ pub fn slot(st: &State) -> f32 {
     SLOT.max(st.cfg.bar.icon_size + air)
 }
 pub fn apps_height(st: &State) -> f32 {
-    if st.cfg.bar.icon_size > 32.0 { st.cfg.bar.icon_size + 18.0 } else { H }
+    if st.cfg.bar.icon_size > 32.0 {
+        st.cfg.bar.icon_size + 18.0
+    } else {
+        H
+    }
 }
 /// The sprite of the mark, among those of the apps.
 pub const START: &str = "start:";
@@ -186,7 +190,11 @@ fn leads_to(t: &Toast) -> Act {
 pub fn note_size(st: &State, sh: &Shared) -> (f32, f32) {
     let (w, h) = note_said(st, sh);
     // On its way it is only the icon.
-    if st.note_step == Step::Said { (w, h) } else { (NOTE_SMALL, NOTE_SMALL.min(h)) }
+    if st.note_step == Step::Said {
+        (w, h)
+    } else {
+        (NOTE_SMALL, NOTE_SMALL.min(h))
+    }
 }
 /// How large it is while it only shows who has something to say.
 const NOTE_SMALL: f32 = 56.0;
@@ -238,12 +246,22 @@ pub fn note(ui: &mut Ui) {
     let mut a = if small { a } else { a.inset(9.0, 0.0) };
     // Utility: with many lines the picture stays as large as it is, at the top.
     let tall = !small && a.h > 92.0;
-    let d = if small { a.h } else if tall { 48.0 } else { a.h - 18.0 };
+    let d = if small {
+        a.h
+    } else if tall {
+        48.0
+    } else {
+        a.h - 18.0
+    };
     let face = if small {
         a
     } else {
         let side = a.cut_left(d);
-        if tall { rect(side.x, side.y + 12.0, d, d) } else { side.center(d, d) }
+        if tall {
+            rect(side.x, side.y + 12.0, d, d)
+        } else {
+            side.center(d, d)
+        }
     };
     // The same size all the way, so that only the island changes.
     let pic = face.center(NOTE_SMALL * 0.55, NOTE_SMALL * 0.55);

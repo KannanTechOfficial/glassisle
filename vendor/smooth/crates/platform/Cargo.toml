@@ -19,7 +19,7 @@ windows-future.workspace = true
 
 # Utility: what stands in for it on Linux (src/linux).
 [target.'cfg(target_os = "linux")'.dependencies]
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 resvg = { version = "0.51", default-features = false, features = ["svgz"] }
 rustix = { version = "1", features = ["fs", "param", "process"] }

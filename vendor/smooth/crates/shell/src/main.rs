@@ -3,6 +3,7 @@ mod acts;
 mod app;
 mod cards;
 mod clips;
+mod controls;
 mod desk;
 mod drop;
 mod guard;

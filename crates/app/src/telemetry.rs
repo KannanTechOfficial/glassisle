@@ -172,7 +172,9 @@ fn writer_loop(db_path: PathBuf, rx: Receiver<MetricSample>, stop: Arc<AtomicBoo
     // Together, once a minute: with one write each second a hard disk never rests.
     const WRITE_EVERY: Duration = Duration::from_secs(60);
     // Adding up reads all samples of two days.
-    const ADD_UP_EVERY: Duration = Duration::from_secs(60 * 60);
+    const ADD_UP_EVERY: Duration = Duration::from_secs(10 * 60);
+    // Also what was left when the computer was switched off.
+    add_up(&mut store);
     let mut written = Instant::now();
     let mut added_up = Instant::now();
     let mut waiting: Vec<MetricSample> = Vec::new();

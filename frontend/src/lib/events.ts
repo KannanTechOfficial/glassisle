@@ -43,6 +43,9 @@ export const WIDGETS_ON_EVENT = 'widgets://first-on';
 /** The display colours changed without the page (matches ipc::color::CHANGED_EVENT). */
 export const DISPLAY_COLOR_EVENT = 'displayColor://changed';
 
+/** The bar wants a page of the app; `control_wanted` knows which (matches ipc::control::WANTED_EVENT). */
+export const WANTED_EVENT = 'control://wanted';
+
 /** Whether the main window can be seen: true or false (matches telemetry::WATCHED_EVENT). */
 export const WATCHED_EVENT = 'metrics://watched';
 

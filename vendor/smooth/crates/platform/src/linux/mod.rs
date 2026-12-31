@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod displays;
 pub mod downloads;
 pub mod files;
+pub mod frames;
 pub mod glassed;
 pub mod gpu;
 pub mod image;

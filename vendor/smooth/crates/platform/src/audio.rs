@@ -1,7 +1,7 @@
 //! Volume, outputs, per-app volume, and the live levels behind the music animation.
 #![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
-use crate::levels::{bands, Dance, N, SILENCE};
 pub use crate::levels::BANDS;
+use crate::levels::{bands, Dance, N, SILENCE};
 use crate::util::{process_path, take};
 use crate::Post;
 use smooth_core::hush::{out, Hush};

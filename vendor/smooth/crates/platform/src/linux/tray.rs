@@ -132,7 +132,8 @@ fn icons() -> Vec<Icon> {
         };
         let wants = text("Status") == "NeedsAttention";
         let image = if wants { picture("AttentionIconName", "AttentionIconPixmap") } else { None }.or_else(|| picture("IconName", "IconPixmap"));
-        let sign = if text("OverlayIconName").is_empty() && state["OverlayIconPixmap"]["data"].as_array().is_none_or(|a| a.is_empty()) { None } else { picture("OverlayIconName", "OverlayIconPixmap") };
+        let sign =
+            if text("OverlayIconName").is_empty() && state["OverlayIconPixmap"]["data"].as_array().is_none_or(|a| a.is_empty()) { None } else { picture("OverlayIconName", "OverlayIconPixmap") };
         let image = image.map(|i| if let Some(s) = &sign { with_sign(i, s) } else { i });
         let tip = state["ToolTip"]["data"][2].as_str().filter(|t| !t.is_empty()).map(str::to_string).unwrap_or(if title.is_empty() { id.clone() } else { title });
         let menu = Some(text("Menu")).filter(|m| m != "/" && m != "/NO_DBUSMENU").unwrap_or_default();
@@ -208,7 +209,17 @@ pub struct Row {
 const MENU: &str = "com.canonical.dbusmenu";
 impl Icon {
     pub fn has_menu(&self, c: Click) -> bool {
-        !self.menu.is_empty() && (c == Click::Right || self.only_menu)
+        !self.menu.is_empty() && (c == Click::Right || self.only_menu && !self.is_utility())
+    }
+    /// That of the window with the tools, which comes from the same source.
+    pub fn is_utility(&self) -> bool {
+        self.pin_key == "tray-icon tray app main" && self.program().starts_with("glassisle-utility")
+    }
+    /// The file name of the program behind it.
+    fn program(&self) -> String {
+        let pid = super::run::ask("busctl", &["--user", "--json=short", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", &self.bus]);
+        let pid = pid.and_then(|t| serde_json::from_str::<Value>(&t).ok()?["data"][0].as_u64());
+        pid.and_then(|p| std::fs::read_link(format!("/proc/{p}/exe")).ok()).and_then(|e| Some(e.file_name()?.to_string_lossy().into_owned())).unwrap_or_default()
     }
 }
 /// The menu of the program, or what is behind one of its lines. Waits for it.
@@ -262,14 +273,22 @@ mod tests {
     #[test]
     fn a_menu_of_a_program() {
         let row = |id: i32, more: Value| serde_json::json!({"type": "(ia{sv}av)", "data": [id, more, []]});
-        let v = serde_json::json!([3, [0, {}, [
-            row(1, serde_json::json!({"type": {"data": "separator"}})),
-            row(2, serde_json::json!({"label": {"data": "_Open a__b"}})),
-            row(3, serde_json::json!({"type": {"data": "separator"}})),
-            row(4, serde_json::json!({"type": {"data": "separator"}})),
-            row(5, serde_json::json!({"label": {"data": "Mute"}, "toggle-type": {"data": "checkmark"}, "toggle-state": {"data": 1}, "enabled": {"data": false}})),
-            row(6, serde_json::json!({"label": {"data": "gone"}, "visible": {"data": false}})),
-            row(7, serde_json::json!({"label": {"data": "More"}, "children-display": {"data": "submenu"}}))]]]);
+        let v = serde_json::json!([
+            3,
+            [
+                0,
+                {},
+                [
+                    row(1, serde_json::json!({"type": {"data": "separator"}})),
+                    row(2, serde_json::json!({"label": {"data": "_Open a__b"}})),
+                    row(3, serde_json::json!({"type": {"data": "separator"}})),
+                    row(4, serde_json::json!({"type": {"data": "separator"}})),
+                    row(5, serde_json::json!({"label": {"data": "Mute"}, "toggle-type": {"data": "checkmark"}, "toggle-state": {"data": 1}, "enabled": {"data": false}})),
+                    row(6, serde_json::json!({"label": {"data": "gone"}, "visible": {"data": false}})),
+                    row(7, serde_json::json!({"label": {"data": "More"}, "children-display": {"data": "submenu"}}))
+                ]
+            ]
+        ]);
         let r = rows(&v);
         assert_eq!(r.iter().map(|r| (r.id, r.label.as_str())).collect::<Vec<_>>(), [(2, "Open a_b"), (3, ""), (5, "Mute"), (7, "More")]);
         assert_eq!((r[2].on, r[2].ticked, r[3].more), (false, Some(true), true));
@@ -284,10 +303,19 @@ pub fn scroll(i: &Icon, steps: f32) {
 }
 /// `x`, `y`: where on the screen.
 pub fn click(i: &Icon, c: Click, x: i32, y: i32) {
-    let (to, path, member) = (i.bus.clone(), i.path.clone(), match c {
-        Click::Left | Click::Double => "Activate",
-        Click::Middle => "SecondaryActivate",
-        Click::Right => "ContextMenu",
-    });
+    // The library behind its icon only knows a menu. Started again, it shows its window.
+    if matches!(c, Click::Left | Click::Double) && i.is_utility() {
+        super::apps::launch("glassisle-utility");
+        return;
+    }
+    let (to, path, member) = (
+        i.bus.clone(),
+        i.path.clone(),
+        match c {
+            Click::Left | Click::Double => "Activate",
+            Click::Middle => "SecondaryActivate",
+            Click::Right => "ContextMenu",
+        },
+    );
     std::thread::spawn(move || bus(&to, &path, ITEM, member, &["ii", "--", &x.to_string(), &y.to_string()]));
 }

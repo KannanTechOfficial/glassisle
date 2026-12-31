@@ -244,3 +244,116 @@ mod tests {
         assert_eq!(face(&bad, "", 1), None, "it says it is larger than it is");
     }
 }
+
+// The other bars of this session, one for each further screen, show the same notifications. The first one writes them where only
+// this user can read, in memory, and does what the others ask for.
+
+fn shelf() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("glassisle-notes.json"))
+}
+/// For the bars of the other screens.
+pub fn share(all: &[Note]) {
+    let Some(p) = shelf() else { return };
+    let click = |c: &Click| match c {
+        Click::Open(s) => ["open", s.as_str()].map(String::from),
+        Click::Tell(s) => ["tell", s.as_str()].map(String::from),
+        Click::Named(s) => ["named", s.as_str()].map(String::from),
+    };
+    let one = |n: &Note| {
+        serde_json::json!({
+            "id": n.id, "app": n.app, "aumid": n.aumid, "title": n.title, "body": n.body, "at": n.at, "source": n.source, "asks": n.asks,
+            "face": n.face.as_ref().map(|f| (f.path.clone(), f.round)), "click": n.click.as_ref().map(click), "buttons": buttons(n.id),
+        })
+    };
+    let text = Value::Array(all.iter().map(one).collect()).to_string();
+    let new = p.with_extension("new");
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?.write_all(text.as_bytes())?;
+        std::fs::rename(&new, &p)
+    };
+    let _ = write();
+}
+fn told(v: &Value) -> Option<Note> {
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let click = v["click"].as_array().and_then(|c| {
+        let what = c.get(1)?.as_str()?.to_string();
+        Some(match c.first()?.as_str()? {
+            "open" => Click::Open(what),
+            "tell" => Click::Tell(what),
+            _ => Click::Named(what),
+        })
+    });
+    let face = v["face"].as_array().and_then(|f| Some(Face { path: f.first()?.as_str()?.into(), round: f.get(1)?.as_bool()? }));
+    Some(Note { id: v["id"].as_u64()? as u32, app: s("app"), aumid: s("aumid"), title: s("title"), body: s("body"), at: v["at"].as_i64()?, face, click, source: v["source"].as_str().map(String::from), tray: None, asks: v["asks"].as_bool()? })
+}
+/// What the first bar has written, if that is new.
+pub fn shared() -> Option<Vec<Note>> {
+    static LAST: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
+    let p = shelf()?;
+    let at = p.metadata().ok()?.modified().ok()?;
+    if LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(at) == Some(at) {
+        return None;
+    }
+    let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()?;
+    let words = |v: &Value| v["buttons"].as_array().map(|b| b.iter().filter_map(|b| Some((String::new(), b.as_str()?.to_string()))).collect::<Vec<_>>());
+    let named = all.iter().filter_map(|v| Some((v["id"].as_u64()? as u32, words(v)?))).collect();
+    *BUTTONS.lock().unwrap_or_else(|e| e.into_inner()) = named;
+    Some(all.iter().filter_map(told).collect())
+}
+impl Cmd {
+    fn word(self) -> Option<String> {
+        Some(match self {
+            Cmd::Press(id) => format!("note-press-{id}"),
+            Cmd::Remove(id) => format!("note-remove-{id}"),
+            Cmd::Button(id, n) => format!("note-button-{id}-{n}"),
+            Cmd::Call(id, yes) => format!("note-call-{id}-{}", u8::from(yes)),
+            Cmd::Clear => "note-clear".into(),
+            Cmd::Look | Cmd::Stop => return None,
+        })
+    }
+    /// What another bar has asked for.
+    pub fn named(word: &str) -> Option<Cmd> {
+        let mut parts = word.strip_prefix("note-")?.split('-');
+        let what = parts.next()?;
+        let mut number = || parts.next()?.parse::<u32>().ok();
+        Some(match what {
+            "press" => Cmd::Press(number()?),
+            "remove" => Cmd::Remove(number()?),
+            "button" => Cmd::Button(number()?, number()? as usize),
+            "call" => Cmd::Call(number()?, number()? == 1),
+            "clear" => Cmd::Clear,
+            _ => return None,
+        })
+    }
+}
+/// For a bar of another screen: the first one is asked to do it.
+pub fn forward() -> Sender<Cmd> {
+    let (send, get) = std::sync::mpsc::channel::<Cmd>();
+    std::thread::spawn(move || {
+        for word in get.iter().filter_map(Cmd::word) {
+            let _ = crate::serve::show(&word);
+        }
+    });
+    send
+}
+#[cfg(test)]
+mod shared_tests {
+    use super::*;
+
+    #[test]
+    fn what_another_bar_asks_for_is_understood() {
+        for c in [Cmd::Press(7), Cmd::Remove(8), Cmd::Button(9, 1), Cmd::Call(3, true), Cmd::Clear] {
+            assert_eq!(format!("{:?}", Cmd::named(&c.word().unwrap())), format!("{:?}", Some(c)));
+        }
+        assert!(Cmd::named("note-remove-x").is_none() && Cmd::named("next").is_none());
+    }
+    #[test]
+    fn a_note_is_the_same_on_the_other_screen() {
+        let v = serde_json::json!({"id": 4, "app": "A", "aumid": "a", "title": "T", "body": "B", "at": 5, "source": null, "asks": true, "face": ["/x.png", true], "click": ["open", "/f"]});
+        let n = told(&v).unwrap();
+        assert_eq!((n.id, n.title.as_str(), n.asks, n.click), (4, "T", true, Some(Click::Open("/f".into()))));
+        assert!(n.face.is_some_and(|f| f.round));
+    }
+}

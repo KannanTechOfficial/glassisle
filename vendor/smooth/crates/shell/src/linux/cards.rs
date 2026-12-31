@@ -231,7 +231,7 @@ impl App {
     }
     /// Nobody uses the computer, and all but the cards and the bar is to be blurred.
     pub fn cards_veil(&self) -> bool {
-        !self.guest && self.cards.idle && self.st.cfg.desktop.blur && self.blurs && !self.st.desk.arranging && !self.covered()
+        self.cards.idle && self.st.cfg.desktop.blur && self.blurs && !self.st.desk.arranging && !self.covered()
     }
     /// Whether the desktop of Plasma shows its icons.
     pub fn icons_wish(&mut self) {
@@ -251,8 +251,8 @@ impl App {
     }
     pub fn cards_idle(&mut self, on: bool) {
         // Somebody looks at a film.
-        let film = self.st.track.as_ref().is_some_and(|t| t.playing) && self.st.wins.iter().any(|w| !w.minimized);
-        self.cards.idle = on && !film;
+        let film = on && !self.st.awake && os::power::kept_awake();
+        self.cards.idle = on && !film && self.idles();
         self.cards.dirty = true;
         self.icons_wish();
     }
@@ -391,6 +391,12 @@ impl App {
     // The pointer and the keyboard.
 
     /// The topmost one there, and what of it.
+    /// All of the cards that does something, and where on the screen, for screen readers.
+    pub fn cards_spots(&self) -> Vec<(String, Spot, Rect)> {
+        let k = self.scale;
+        let one = |p: &Pane, s: &Spot| (format!("card {}", p.card.n), s.clone(), rect((p.at.x + s.r.x * p.unit) / k, (p.at.y + s.r.y * p.unit) / k, s.r.w * p.unit / k, s.r.h * p.unit / k));
+        self.cards.panes.iter().flat_map(|p| p.out.spots.iter().map(move |s| one(p, s))).collect()
+    }
     fn card_at(&self, at: (f32, f32)) -> Option<(usize, Option<(Spot, Rect)>)> {
         let n = self.cards.panes.iter().rposition(|p| p.r.contains(at.0, at.1))?;
         let p = &self.cards.panes[n];

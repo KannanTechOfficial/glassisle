@@ -121,10 +121,18 @@ pub fn mark(p: &crate::image::Pixels) -> Mark {
     let across = red * 50 > solid && (right + 1).saturating_sub(left) * 5 > p.w * 3 && (bottom + 1).saturating_sub(top) * 5 > p.h * 3;
     if across {
         // Headphones are wider than a microphone on its stand: at least 7 tenths against 6.
-        if (to + 1).saturating_sub(from) * 100 > p.w * 66 { Mark::Deaf } else { Mark::Muted }
+        if (to + 1).saturating_sub(from) * 100 > p.w * 66 {
+            Mark::Deaf
+        } else {
+            Mark::Muted
+        }
     } else if green * 20 > solid {
         // Of the pale disc only its rim is solid, and that is dark.
-        if bright * 2 > green { Mark::Talking } else { Mark::Open }
+        if bright * 2 > green {
+            Mark::Talking
+        } else {
+            Mark::Open
+        }
     } else {
         Mark::Plain
     }

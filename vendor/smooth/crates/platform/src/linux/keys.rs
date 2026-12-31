@@ -30,28 +30,90 @@ pub struct Hotkey {
     pub key: i32,
 }
 const OURS: &str = "glassisle";
+const ACCEL: &str = "org.kde.kglobalaccel";
+
+/// Ask the one that keeps the shortcuts of Plasma for something.
+fn ask(c: &zbus::blocking::Connection, what: &str, body: &dyn Fn(&zbus::blocking::Proxy) -> zbus::Result<()>) {
+    let p = zbus::blocking::Proxy::new(c, ACCEL, "/kglobalaccel", "org.kde.KGlobalAccel");
+    if let Err(e) = p.and_then(|p| body(&p)) {
+        eprintln!("shortcut {what}: {e}");
+    }
+}
+/// The keys after Alt+Tab was taken from those KWin has, or given back to them.
+fn shared(has: &[i32], key: i32, give: bool) -> Vec<i32> {
+    let mut all: Vec<i32> = has.iter().copied().filter(|k| *k != key && *k != 0).collect();
+    if give {
+        all.insert(0, key);
+    }
+    all
+}
+/// Alt+Tab belongs to the switcher of KWin, or to nobody but us.
+fn of_kwin(c: &zbus::blocking::Connection, give: bool) {
+    for (name, key) in [("Walk Through Windows", ALT | TAB), ("Walk Through Windows (Reverse)", ALT | SHIFT | (TAB + 1))] {
+        let id = ["kwin", name, "KWin", name];
+        ask(c, name, &|p| {
+            let has: Vec<i32> = p.call("shortcut", &(&id[..],))?;
+            let to = shared(&has, key, give);
+            if to != has {
+                p.call_method("setForeignShortcut", &(&id[..], &to)).map(drop)
+            } else {
+                Ok(())
+            }
+        });
+    }
+}
+/// The switcher of KWin has Alt+Tab again.
+pub fn give_back() {
+    if let Ok(c) = zbus::blocking::Connection::session() {
+        of_kwin(&c, true);
+    }
+}
+/// Only these keep their keys; the others are free for other programs meanwhile.
+pub fn allow(all: Vec<(Hotkey, bool)>) {
+    // One after the other: the last wish counts.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    std::thread::spawn(move || {
+        let _turn = TURN.lock();
+        let Ok(c) = zbus::blocking::Connection::session() else { return };
+        let switches = all.iter().find(|h| h.0.id == "switch").map(|h| h.1);
+        if switches == Some(true) {
+            of_kwin(&c, false);
+        }
+        for (h, on) in &all {
+            let id = [OURS, &h.id, "GlassIsle", &h.name];
+            ask(&c, &h.id, &|p| {
+                if *on {
+                    // The keys it had, which may be others than we asked for at first.
+                    let keys: Vec<i32> = if h.key == 0 { vec![] } else { vec![h.key] };
+                    p.call_method("setShortcut", &(&id[..], &keys, 2u32)).map(drop)
+                } else {
+                    p.call_method("setInactive", &(&id[..],)).map(drop)
+                }
+            });
+        }
+        if switches == Some(false) {
+            of_kwin(&c, true);
+        }
+    });
+}
 
 /// Ask Plasma for these keys. One that something else has stays with that, and whatever is set in the settings of the system goes
 /// before what is asked for here.
-pub fn register(all: Vec<Hotkey>, post: Post<String>) {
+pub fn register(all: Vec<(Hotkey, bool)>, post: Post<String>) {
     std::thread::spawn(move || {
-        const ACCEL: &str = "org.kde.kglobalaccel";
         /// "This is what it has by itself", and "somebody is there who hears it".
         const DEFAULT: u32 = 8;
         const PRESENT: u32 = 2;
         let Ok(c) = zbus::blocking::Connection::session() else { return };
-        let ask = |what: &str, body: &dyn Fn(&zbus::blocking::Proxy) -> zbus::Result<()>| {
-            let p = zbus::blocking::Proxy::new(&c, ACCEL, "/kglobalaccel", "org.kde.KGlobalAccel");
-            if let Err(e) = p.and_then(|p| body(&p)) {
-                eprintln!("shortcut {what}: {e}");
-            }
-        };
-        for h in &all {
+        if all.iter().any(|h| h.1 && h.0.id == "switch") {
+            of_kwin(&c, false);
+        }
+        for (h, _) in all.iter().filter(|h| h.1) {
             let id = [OURS, &h.id, "GlassIsle", &h.name];
             let keys: Vec<i32> = if h.key == 0 { vec![] } else { vec![h.key] };
-            ask(&h.id, &|p| p.call_method("doRegister", &(&id[..],)).map(drop));
+            ask(&c, &h.id, &|p| p.call_method("doRegister", &(&id[..],)).map(drop));
             for flags in [DEFAULT, PRESENT] {
-                ask(&h.id, &|p| p.call_method("setShortcut", &(&id[..], &keys, flags)).map(drop));
+                ask(&c, &h.id, &|p| p.call_method("setShortcut", &(&id[..], &keys, flags)).map(drop));
             }
         }
         let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("org.kde.kglobalaccel.Component").and_then(|r| r.path("/component/glassisle")).map(|r| r.build());
@@ -63,4 +125,11 @@ pub fn register(all: Vec<Hotkey>, post: Post<String>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+#[test]
+fn alt_tab_is_taken_and_given_back() {
+    let (tab, meta) = (ALT | TAB, META | TAB);
+    assert_eq!((shared(&[tab, meta], tab, false), shared(&[meta], tab, true), shared(&[0], tab, true)), (vec![meta], vec![tab, meta], vec![tab]));
 }

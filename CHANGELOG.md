@@ -6,6 +6,69 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-31
+
+The settings of the computer come into GlassIsle. **On Windows these pages are new and were not yet tried by hand on a Windows PC**: if one
+of them does something odd, please open an issue.
+
+### Added
+
+- **System**: 18 pages with the settings of your computer inside GlassIsle, so that you need not open those of Windows or Plasma:
+  Bluetooth, network and Wi-Fi, sound, screens, night light, power, mouse, keyboard, looks, windows, accessibility, lock screen, time,
+  printers, users, firewall, default apps (Linux only: Windows keeps that to itself) and about this PC. A change of a screen goes back
+  after 15 seconds if you don't keep it. The search finds them, and links of the bar open them.
+- **Automations**: when the charger is plugged in or pulled out, the battery passes a level, it is a certain time, a Wi-Fi is joined or
+  left, or a program starts or ends, GlassIsle does what you chose from the other System pages. They work while it is open or in the tray.
+- More pages in System: a hotspot with a code for phones, drives with ejecting and the health of disks, updates, app permissions with
+  who records right now, and the containers of Docker or Podman.
+
+### Not there yet
+
+- GlassIsle makes, lists and removes the restore points of Timeshift on Linux, but going back to one needs Timeshift itself.
+
+### Fixed
+
+- The list of pages at the side scrolls to the page that is open.
+- The history of 24 hours, months and years has no gaps any more after the computer was switched off, and a day begins at midnight
+  where you are.
+
+### Added on Linux
+
+- Updates of packages, Snap, Flatpak and firmware on one page, and restore points through Timeshift.
+- Private DNS, the data used since the start, files over Bluetooth to phones and computers, the fan modes of the maker, and exact limits
+  for charging the battery.
+- The island goes to the edge of the screen it is dragged to, and keeps files that are dropped on it.
+- Previews of PDF files and videos in the search, and GIF and BMP pictures.
+- The island shows whether the microphone is muted in Discord, as far as its tray icon tells.
+- Each monitor's bar has the wallpaper and the brightness of its own screen.
+- Screen readers get the island and the cards on the desktop as well.
+- A welcome with three questions the first time, and Win+S for the search.
+- The keys and the mouse on the screen, with the dot for the microphone in a call. Your account has to be in the group `input`.
+- The overlay shows the FPS of games that are started from GlassIsle. It needs MangoHud (`sudo apt install mangohud`).
+- The clipboard list shows the first page of a PDF and a picture out of a video.
+- Windows that are put away keep their last picture in the previews of the dock.
+- The switches for the Windows key, Alt+Tab and Win+V work. Alt+Tab goes back to KWin when it is switched off.
+
+### Fixed on Linux
+
+- Screen time counts, and the apps used last are remembered.
+- The island goes back to its place when dragging it is cut short, and a message is no longer shown twice, in the island and below it.
+- Options that did nothing do what they say: find files, the Windows key, where Start opens, names while pointing, which screens go
+  idle, the island on the screen in use, calls over full screen, the speed of notifications, the ring for downloads around the browser,
+  the size of the small browser window, and the browser of the search button. Those that mean nothing on Linux are gone.
+- On several screens the to-dos, appointments, notifications, screen time and the clipboard list are the same on every bar.
+- The controls of the overlay (Alt+W) open, and the overlay comes back when a monitor is plugged in again.
+- Files and folders in Storage have their names, the way up through the folders works, and so does "Open in Terminal".
+- The task manager of the bar shows the icons of the apps, where a file is, and its properties.
+- The password is asked for once when a program with several processes gets another priority.
+- A driver is installed without a restore point where Timeshift is missing.
+- The cards on the desktop go by whether a program keeps the screen awake, no longer by whether music plays.
+- Resetting the colours of a monitor brings back the ones from its maker where those were used before.
+- A click on the icon of the utility window next to the clock brings it to the front, and each of two monitors has its own colours
+  also when Plasma counts them from nothing.
+- File names follow the rules of Linux, and your folders are found in every language.
+- Texts and tools in the utility window that only make sense on Windows are gone.
+
 ## [1.7.0] - 2026-12-31
 
 The first release as **GlassIsle**, and the first one for **Linux**. It is made from Windows All-in-One Utility 1.6.2.

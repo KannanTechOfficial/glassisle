@@ -2,8 +2,10 @@
 use crate::app::{App, Msg, Post};
 use crate::state::{Act, Field, What};
 use crate::ui::{Role as Kind, Spot};
+use crate::views::topic;
 use accesskit::{Action, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Live, Node, NodeId, Role, Toggled, TreeId, TreeInfo, TreeUpdate};
 use accesskit_unix::Adapter;
+use smooth_core::Rect;
 
 use std::hash::{Hash, Hasher};
 use std::time::Instant;
@@ -47,10 +49,21 @@ pub fn start(post: &Post) -> Adapter {
 }
 
 /// The same thing keeps its number, also if there is more or less around it.
-fn number(what: &What, label: &str, nth: usize) -> NodeId {
+fn number(what: impl std::fmt::Debug, label: &str, nth: usize) -> NodeId {
     let mut h = std::hash::DefaultHasher::new();
     (format!("{what:?}"), label, nth).hash(&mut h);
     NodeId(h.finish() | 1 << 63)
+}
+/// The island at the top and the cards on the desktop have windows of their own.
+fn beside(app: &App) -> Vec<(NodeId, String, Spot, Rect)> {
+    let mut seen = std::collections::HashMap::<(String, String), usize>::new();
+    let all = app.top_spots().into_iter().chain(app.cards_spots()).filter(|(_, s, _)| !matches!(s.act, Act::None) && !s.label.is_empty());
+    let one = |(place, s, r): (String, Spot, Rect)| {
+        let nth = seen.entry((place.clone(), s.label.clone())).or_default();
+        *nth += 1;
+        (number(&place, &s.label, *nth - 1), place, s, r)
+    };
+    all.map(one).collect()
 }
 /// All that does something, with its number and its page.
 fn all(app: &App) -> Vec<(NodeId, usize, &Spot)> {
@@ -128,6 +141,28 @@ pub fn tree(app: &App) -> TreeUpdate {
         root.push_child(id);
         nodes.push((id, group));
     }
+    let mut group: Option<(String, Node)> = None;
+    let mut close = |g: Option<(String, Node)>, nodes: &mut Vec<(NodeId, Node)>| {
+        if let Some((place, g)) = g {
+            let id = number(&place, "", usize::MAX);
+            root.push_child(id);
+            nodes.push((id, g));
+        }
+    };
+    for (id, place, s, r) in beside(app) {
+        if group.as_ref().is_none_or(|g| g.0 != place) {
+            close(group.take(), &mut nodes);
+            group = Some((place, Node::new(Role::Group)));
+        }
+        let mut one = node(app, &s);
+        let r = r.scale(app.factor());
+        one.set_bounds(accesskit::Rect { x0: r.x.into(), y0: r.y.into(), x1: r.right().into(), y1: r.bottom().into() });
+        if let Some(g) = &mut group {
+            g.1.push_child(id);
+        }
+        nodes.push((id, one));
+    }
+    close(group, &mut nodes);
     // What the pill says for a moment is read out as well.
     let mut news = Node::new(Role::Label);
     news.set_live(Live::Polite);
@@ -140,6 +175,17 @@ pub fn tree(app: &App) -> TreeUpdate {
 impl App {
     pub fn reader_wants(&mut self, id: u64, wish: Wish, now: Instant) {
         let Some((n, s)) = all(self).into_iter().find(|x| x.0 .0 == id).map(|x| (x.1, x.2.clone())) else {
+            if let Some((_, _, s, r)) = beside(self).into_iter().find(|x| x.0 .0 == id) {
+                match (wish, s.act) {
+                    (Wish::More, Act::Slide(to)) => self.slide(&to, (s.value + 0.05).min(1.0)),
+                    (Wish::Less, Act::Slide(to)) => self.slide(&to, (s.value - 0.05).max(0.0)),
+                    (Wish::Press, Act::Slide(_)) => {}
+                    (Wish::Press, act) => self.act(act, r, now),
+                    _ => {}
+                }
+                self.touch(topic::VIEW);
+                return self.arrange(now);
+            }
             // Somebody begins to listen: all is told with the next picture.
             self.fresh = true;
             return;

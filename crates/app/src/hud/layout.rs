@@ -187,6 +187,9 @@ pub fn face(key: &Key, letters: &HashMap<u16, String>, symbols: bool) -> Face {
     // Keys with a fixed name (Esc, the numpad) are not asked for their letter.
     let asked = key.scan == RIGHT_ALT || key.label.chars().count() == 1 && key.x < 15.25;
     let typed = letters.get(&key.scan).filter(|_| asked);
+    if cfg!(target_os = "linux") && matches!(key.scan, 0xE05B | 0xE05C) {
+        return Face::Text("Meta".to_owned());
+    }
     Face::Text(match typed {
         Some(typed) => typed.clone(),
         None if symbols => key.symbol.unwrap_or(key.label).to_owned(),
@@ -624,7 +627,14 @@ mod tests {
         assert_eq!([text(0x2A, false), text(0x2A, true)], ["Shift", "⇧"]);
         assert_eq!(
             [text(0xE05B, false), text(0xE05B, true)],
-            ["Win", "Windows"]
+            [
+                if cfg!(target_os = "linux") {
+                    "Meta"
+                } else {
+                    "Win"
+                },
+                "Windows"
+            ]
         );
         assert_eq!(text(0x39, true), "");
         assert!(

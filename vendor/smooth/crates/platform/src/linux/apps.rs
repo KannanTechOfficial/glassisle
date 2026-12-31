@@ -212,7 +212,11 @@ fn ours() -> bool {
 }
 fn theme() -> String {
     let own = OWN.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if own.is_empty() || own.contains('/') || !icon_dirs().iter().any(|d| d.join(&own).join("index.theme").is_file()) { desktop_theme() } else { own }
+    if own.is_empty() || own.contains('/') || !icon_dirs().iter().any(|d| d.join(&own).join("index.theme").is_file()) {
+        desktop_theme()
+    } else {
+        own
+    }
 }
 fn desktop_theme() -> String {
     let set = |f: &str| crate::util::value(&std::fs::read_to_string(crate::util::config_dir().join(f)).unwrap_or_default(), "Icons", "Theme");
@@ -419,7 +423,17 @@ pub fn launch(id: &str) {
     if id.starts_with('/') && program(id) {
         return super::run::start((id, vec![]));
     }
-    super::run::start(if id.contains('/') { ("xdg-open", vec![id.into()]) } else { ("gtk-launch", vec![id.into()]) });
+    let how = |id: &str| if id.contains('/') { ("xdg-open", vec![id.to_string()]) } else { ("gtk-launch", vec![id.to_string()]) };
+    // GlassIsle: the utility counts the frames of games, if that is wanted. To look for games takes a moment.
+    if let Some(config) = super::frames::config() {
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            let (program, args) = how(&id);
+            super::run::start(if super::frames::plays(&id) { super::frames::counted(&config, program, args) } else { (program, args) });
+        });
+        return;
+    }
+    super::run::start(how(id));
 }
 /// Its folder, with the file marked in it.
 pub fn reveal(path: &str) {
@@ -466,6 +480,14 @@ pub fn run_dialog() {
 /// What the shop of Plasma says about an application. It can be removed there.
 pub fn shop(id: &str) {
     super::run::start(("plasma-discover", vec!["--application".into(), format!("{id}.desktop")]));
+}
+/// A page of the utility window. `false` if that is not installed.
+pub fn control(page: &str) -> bool {
+    let own = std::env::current_exe().ok().and_then(|me| Some(me.parent()?.join("glassisle-utility")));
+    let found = own.filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned()).or_else(|| crate::tasks::program("glassisle-utility"));
+    let Some(program) = found else { return false };
+    super::run::start((&program, vec!["--page".into(), page.into()]));
+    true
 }
 /// A page of the system settings, or all of them.
 pub fn settings(page: &str) {

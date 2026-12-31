@@ -86,7 +86,11 @@ impl Db {
                         }
                         let one = |i| {
                             let t = (l.text)(q, i);
-                            if t.is_null() { String::new() } else { CStr::from_ptr(t).to_string_lossy().into_owned() }
+                            if t.is_null() {
+                                String::new()
+                            } else {
+                                CStr::from_ptr(t).to_string_lossy().into_owned()
+                            }
                         };
                         rows.push((0..n).map(one).collect());
                     };

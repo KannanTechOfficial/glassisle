@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef } from 'react';
 import { cn } from '../../lib/cn';
 import { springSnappy } from '../../lib/motion';
 import type { RouteDef } from '../app-shell/routes';
@@ -25,11 +26,22 @@ export function Label({ show, children, className }: { show: boolean; children: 
   );
 }
 
+/** The page that is open is to be seen in the list, also when something else than the list opened it. */
+export function useInSight(active: boolean) {
+  const item = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (active) item.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [active]);
+  return item;
+}
+
 export function NavItem({ route, expanded, active, badge, onSelect }: { route: RouteDef; expanded: boolean; active: boolean; badge: string | undefined; onSelect: () => void }) {
   const Icon = route.icon;
   const fresh = useNewOn({ view: route.id });
+  const item = useInSight(active);
   const button = (
     <button
+      ref={item}
       type="button"
       onClick={onSelect}
       aria-current={active ? 'page' : undefined}

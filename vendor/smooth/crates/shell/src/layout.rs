@@ -35,7 +35,11 @@ pub fn strip(st: &State) -> f32 {
 }
 /// Does something at that height belong to the lower edge?
 fn low(st: &State, ctx: Ctx, y: f32) -> bool {
-    if split(st) { y > ctx.h / 2.0 } else { st.cfg.bar.edge == Edge::Bottom }
+    if split(st) {
+        y > ctx.h / 2.0
+    } else {
+        st.cfg.bar.edge == Edge::Bottom
+    }
 }
 /// The row at the top, with the pill in the middle and the others at the right, and the dock.
 fn two_rows(st: &State, sh: &Shared, ctx: &mut Ctx, wanted: &[Island]) -> Vec<(Island, Rect)> {

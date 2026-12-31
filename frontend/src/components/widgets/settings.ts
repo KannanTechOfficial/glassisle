@@ -84,7 +84,10 @@ export const CLOCKS: [WidgetOptions['clock'], string][] = [['auto', 'Automatic']
 const ALT_TAB: Need = { ok: ({ altTab }) => altTab, text: 'Windows has its own switcher now.', fix: { label: 'Use this one', patch: { altTab: true } } };
 const AI: Need = { ok: ({ islands }) => islands.includes('ai'), text: 'AI limits are not on the bar. You switch them on under Bar.' };
 
-export const SETTING_PAGES: SettingPage[] = [
+/** What has no counterpart on Linux: the bar there shows the volume and its own Start in any case. */
+const ONLY_ON_WINDOWS: OptionKey[] = ['windowsStart', 'volumeKeys'];
+
+const EVERY_PAGE: SettingPage[] = [
   {
     view: 'widgetBar',
     groups: [
@@ -136,7 +139,7 @@ export const SETTING_PAGES: SettingPage[] = [
         settings: [
           toggle('windowsStart', 'Keep the Windows Start menu', { hint: 'The Start button and the Windows key open the menu of Windows. Searching with Win + S and the other shortcuts stay with the widgets.', words: 'default native original start menu windows key button' }),
           own('startIcon', ['startIcon'], 'Icon of the Start button', { hint: 'One of these, or any picture from your PC. You can also change it with a right-click on the bar.', words: 'start menu logo symbol picture change custom windows smooth' }),
-          slide('iconSize', 'Size of the icons', [16, 32, 1], 'pixels', { words: 'app icons bigger smaller' }),
+          slide('iconSize', 'Size of the icons', [16, LINUX ? 64 : 32, 1], 'pixels', { words: 'app icons bigger smaller' }),
           toggle('magnify', 'Icons grow under the pointer', { words: 'magnify zoom dock mac hover' }),
           toggle('labels', 'Show names while pointing', { words: 'tooltip label' }),
           toggle('badges', 'Badges on the icons', { hint: 'Unread messages, and how far a copy or a download is, as the programs tell it.', words: 'number dot count progress unread' }),
@@ -487,6 +490,12 @@ export const SETTING_PAGES: SettingPage[] = [
     ],
   },
 ];
+
+/** The pages as this system has them. */
+export const SETTING_PAGES: SettingPage[] = !LINUX ? EVERY_PAGE : EVERY_PAGE.map((page) => ({
+  ...page,
+  groups: page.groups.map((group) => ({ ...group, settings: group.settings.filter(({ keys }) => !keys.some((key) => ONLY_ON_WINDOWS.includes(key))) })),
+}));
 
 export const settingsOf = (view: ViewId): Setting[] => SETTING_PAGES.find((page) => page.view === view)?.groups.flatMap((group) => group.settings) ?? [];
 

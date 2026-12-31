@@ -178,7 +178,7 @@ impl Default for ProcessMonitor {
 
 /// Sets a process's priority class.
 #[cfg(windows)]
-pub fn set_priority(pid: u32, priority: Priority) -> Result<(), String> {
+fn set_priority(pid: u32, priority: Priority) -> Result<(), String> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
         ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS,
@@ -207,10 +207,21 @@ pub fn set_priority(pid: u32, priority: Priority) -> Result<(), String> {
     Ok(())
 }
 
+/// The same for all processes of a program. Each is tried, whatever happens to
+/// the others.
+#[cfg(windows)]
+pub fn set_priorities(pids: &[u32], priority: Priority) -> Result<(), String> {
+    let results: Vec<_> = pids
+        .iter()
+        .map(|pid| set_priority(*pid, priority))
+        .collect();
+    results.into_iter().collect()
+}
+
 /// The nice value stands for the class. Everybody may lower a priority; to
 /// raise one, Linux asks for the password of an administrator.
 #[cfg(not(windows))]
-pub fn set_priority(pid: u32, priority: Priority) -> Result<(), String> {
+pub fn set_priorities(pids: &[u32], priority: Priority) -> Result<(), String> {
     use std::process::{Command, Stdio};
     let nice = match priority {
         Priority::Idle => "19",
@@ -219,15 +230,20 @@ pub fn set_priority(pid: u32, priority: Priority) -> Result<(), String> {
         Priority::AboveNormal => "-5",
         Priority::High => "-10",
     };
-    // Each thread has a priority of its own.
-    let mut threads: Vec<String> = std::fs::read_dir(format!("/proc/{pid}/task"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|thread| thread.file_name().into_string().ok())
-        .collect();
-    if threads.is_empty() {
-        threads.push(pid.to_string());
+    // Each thread has a priority of its own. All in one go: the password is asked for once.
+    let mut threads: Vec<String> = Vec::new();
+    for pid in pids {
+        let own = std::fs::read_dir(format!("/proc/{pid}/task"));
+        let before = threads.len();
+        threads.extend(
+            own.into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|thread| thread.file_name().into_string().ok()),
+        );
+        if threads.len() == before {
+            threads.push(pid.to_string());
+        }
     }
     let run = |command: &mut Command| {
         command

@@ -178,6 +178,7 @@ pub fn restore() -> Result<(), String> {
         set(NOTIFY, &[q.0], q.1, was.as_deref())?;
     }
     icons(false);
+    smooth_platform::keys::give_back();
     std::fs::remove_file(&state).map_err(|e| e.to_string())
 }
 /// The icons on the desktop of Plasma. They are not moved: its folder view only shows those with a name that no file has. What it

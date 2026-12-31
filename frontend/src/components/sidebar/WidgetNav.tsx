@@ -7,6 +7,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { ViewId } from '../../types/models';
 import { GROUP_LABEL, GROUP_ORDER, ROUTES } from '../app-shell/routes';
+import type { RouteGroup } from '../app-shell/routes';
 import { StatusDot } from '../ui/Display';
 import { NewCount } from '../ui/NewMark';
 import { Switch } from '../ui/Switch';
@@ -15,6 +16,24 @@ import { AGREED } from '../widgets/agreed';
 import { Label, NavItem } from './NavItem';
 
 const HIDDEN = ROUTES.filter((route) => GROUP_ORDER.widgets.slice(1).includes(route.group)).map((route) => route.id);
+
+/** The pages of some groups, each group with its name above it. Nothing has to be unfolded. */
+export function NavGroups({ groups, view, expanded, onSelect, first = false }: { groups: RouteGroup[]; view: ViewId; expanded: boolean; onSelect: (view: ViewId) => void; first?: boolean }) {
+  return (
+    <>
+      {groups.map((group, index) => (
+        <div key={group} className="flex flex-col gap-0.5" role="group" aria-label={(first || index > 0) ? GROUP_LABEL[group] : undefined}>
+          {(first || index > 0) && (expanded
+            ? <p className="px-3 pb-1 pt-3.5 text-[11.5px] font-medium text-faint" aria-hidden>{GROUP_LABEL[group]}</p>
+            : <span className="mx-auto my-2 h-px w-6" style={{ background: 'var(--border)' }} aria-hidden />)}
+          {ROUTES.filter((route) => route.group === group).map((route) => (
+            <NavItem key={route.id} route={route} expanded={expanded} active={view === route.id} badge={undefined} onSelect={() => onSelect(route.id)} />
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
 
 /**
  * The sidebar of the widgets. Minimal control has its few pages; Advanced
@@ -29,16 +48,7 @@ export function WidgetNav({ view, expanded, onSelect }: { view: ViewId; expanded
   const groups = advanced ? GROUP_ORDER.widgets : GROUP_ORDER.widgets.slice(0, 1);
   return (
     <>
-      {groups.map((group, index) => (
-        <div key={group} className="flex flex-col gap-0.5" role="group" aria-label={index > 0 ? GROUP_LABEL[group] : undefined}>
-          {index > 0 && (expanded
-            ? <p className="px-3 pb-1 pt-3.5 text-[11.5px] font-medium text-faint" aria-hidden>{GROUP_LABEL[group]}</p>
-            : <span className="mx-auto my-2 h-px w-6" style={{ background: 'var(--border)' }} aria-hidden />)}
-          {ROUTES.filter((route) => route.group === group).map((route) => (
-            <NavItem key={route.id} route={route} expanded={expanded} active={view === route.id} badge={undefined} onSelect={() => onSelect(route.id)} />
-          ))}
-        </div>
-      ))}
+      <NavGroups groups={groups} view={view} expanded={expanded} onSelect={onSelect} />
       {!advanced && expanded && (
         <button
           type="button" onClick={() => setLevel('advanced')}

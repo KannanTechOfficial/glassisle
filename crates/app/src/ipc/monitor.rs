@@ -74,10 +74,10 @@ fn kill(app: &AppHandle, pid: u32) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn process_set_priority(
     audit: State<'_, AuditService>,
-    pid: u32,
+    pids: Vec<u32>,
     priority: Priority,
 ) -> Result<(), String> {
-    let result = core_process::processes::set_priority(pid, priority);
+    let result = core_process::processes::set_priorities(&pids, priority);
     audit.record(
         "process.priority",
         "end",
@@ -87,7 +87,7 @@ pub fn process_set_priority(
         } else {
             AuditOutcome::Failure
         },
-        audit.hash_path(&pid.to_string()),
+        audit.hash_path(&format!("{pids:?}")),
         "low",
         format!("{priority:?}"),
     );

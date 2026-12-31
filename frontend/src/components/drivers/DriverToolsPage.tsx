@@ -9,6 +9,7 @@ import { staggerChildren, fadeRise } from '../../lib/motion';
 import { notify } from '../../stores/notificationStore';
 import { useDriverStore } from '../../stores/driverStore';
 import { useUiStore } from '../../stores/uiStore';
+import { LINUX } from '../../lib/edition';
 import type { DisplayStatus, FixReport, GhostDevice } from '../../types/drivers';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -149,7 +150,8 @@ export function DriverToolsPage() {
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <ToolCard icon={Ghost} title="Clean invalid device data" body="Remove disconnected devices Windows still remembers." busy={running === 'ghosts'} onRun={() => void openGhosts()} />
+        {/* Linux forgets a device that is unplugged. */}
+        {!LINUX && <ToolCard icon={Ghost} title="Clean invalid device data" body="Remove disconnected devices Windows still remembers." busy={running === 'ghosts'} onRun={() => void openGhosts()} />}
         <ToolCard icon={MonitorSmartphone} title="Fix bad resolution" body="Check whether the graphics driver is missing." busy={running === 'display'} onRun={() => void openDisplay()} />
         <ToolCard icon={RefreshCcw} title="Scan for hardware changes" body="Detect newly connected or reset devices." busy={running === 'rescan'} disabled={needsAdmin} onRun={() => void runFix('rescan')} />
         <ToolCard icon={FileText} title="System information" body="Export every device and driver to a text report." busy={running === 'report'} onRun={() => void exportReport()} />

@@ -456,6 +456,7 @@ fn rows(l: &mut List, p: Page) {
                 "",
                 picks!(cfg.bar.start_at, bar.start_at; tr("Apps") => StartAt::Apps, tr("Pill") => StartAt::Pill, tr("Left") => StartAt::Left, tr("Middle") => StartAt::Middle, tr("Right") => StartAt::Right),
             );
+            #[cfg(windows)]
             l.toggle(tr("Keep the Start menu of Windows"), tr("The Start button and the Windows key open it. Search stays here"), cfg.bar.windows_start, |c| c.bar.windows_start ^= true);
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(
@@ -504,7 +505,7 @@ fn rows(l: &mut List, p: Page) {
                 l.section(tr("Downloads"));
                 l.toggle(tr("Say when one is ready"), "", cfg.downloads.tell, |c| c.downloads.tell ^= true);
                 let names = ["Steam", "Epic Games", "EA app", "Ubisoft Connect", "Battle.net", "GOG Galaxy", tr("Microsoft Store and Xbox"), tr("Web browsers")];
-                for (&s, name) in S::ALL.iter().zip(names) {
+                for (&s, name) in S::ALL.iter().zip(names).filter(|(s, _)| cfg!(windows) || matches!(s, S::Steam | S::Browsers)) {
                     let on = cfg.downloads.sources.contains(&s);
                     l.switch(name, "", on, Act::Set(Rc::new(move |c| if on { c.downloads.sources.retain(|x| *x != s) } else { c.downloads.sources.push(s) })));
                 }
@@ -661,7 +662,10 @@ fn rows(l: &mut List, p: Page) {
                     l.toggle(tr("Reflections"), tr("The windows shine in the floor"), cfg.switcher.reflections, |c| c.switcher.reflections ^= true);
                 }
             }
-            l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
+            // Utility: Plasma does not say which key was pressed, only that it is louder, so there is nothing to choose.
+            if cfg!(windows) {
+                l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
+            }
             l.toggle(
                 "Win+V",
                 if cfg.feeds.clipboard { tr("What you copied, with pictures and a search") } else { tr("Needs “Remember what I copy”, under Privacy") },
@@ -681,7 +685,10 @@ fn rows(l: &mut List, p: Page) {
                 ("Alt + Tab", tr("Switch windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
-            ] {
+            ]
+            .into_iter()
+            .filter(|k| cfg!(windows) || k.0 != "Ctrl + ↵")
+            {
                 if let Some(q) = l.row(t, "", 190.0) {
                     let w = l.ui.p.measure(k, 12.5, 600) + 20.0;
                     let r = rect(q.right() - w, q.cy() - 13.0, w, 26.0);
@@ -689,7 +696,10 @@ fn rows(l: &mut List, p: Page) {
                     l.ui.center(k, r, 12.5, 600, l.ui.c.dim);
                 }
             }
-            l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
+            // Utility: nothing runs as administrator there.
+            if cfg!(windows) {
+                l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
+            }
         }
         Page::Ai => {
             l.section(tr("Where the numbers come from"));

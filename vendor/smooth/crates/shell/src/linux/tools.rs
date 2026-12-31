@@ -5,12 +5,13 @@ use crate::state::*;
 use crate::views::taskman::{Ask, Do, Meter, PAST};
 use crate::views::topic;
 use crate::windows::Order;
-use smooth_core::config::{DownloadSource, DiskShows, Gauge, Island};
+use smooth_core::config::{DiskShows, DownloadSource, Gauge, Island};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::stats::By;
 use smooth_core::Rect;
 use smooth_platform::{self as os, batteries, browsers, displays, downloads, machine, net, privacy, procs, services, startup, stats, voice};
+use std::time::Instant;
 use std::collections::HashSet;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
@@ -67,8 +68,12 @@ pub struct Tools {
     pub steam: bool,
     /// Whether the picture of the call can be seen.
     watched: bool,
+    /// The number of the call that was written down last.
+    told: Option<u8>,
     /// The browser that was opened last by the search button, and the newest window before that.
     web: Option<(&'static str, isize)>,
+    /// That window gets its size when it comes, if that is not too late.
+    sized: Option<Instant>,
 }
 impl Tools {
     pub fn new(post: &Post) -> Tools {
@@ -77,7 +82,18 @@ impl Tools {
         let (d, e) = (post.clone(), post.clone());
         os::badges::start(Arc::new(move |s| d(Msg::Said(s))));
         let downloads = downloads::start(Arc::new(move |r| e(Msg::Downloads(r))));
-        Tools { downloads, wanted: (false, vec![]), steam: false, stats: measure(post.clone()), batteries: batteries::start(Arc::new(move |v| a(Msg::Batteries(v)))), voice: voice::start(Arc::new(move |v| b(Msg::Voice(v)))), watched: false, web: None }
+        Tools {
+            downloads,
+            wanted: (false, vec![]),
+            steam: false,
+            stats: measure(post.clone()),
+            batteries: batteries::start(Arc::new(move |v| a(Msg::Batteries(v)))),
+            voice: voice::start(Arc::new(move |v| b(Msg::Voice(v)))),
+            watched: false,
+            told: None,
+            web: None,
+            sized: None,
+        }
     }
 }
 
@@ -207,8 +223,30 @@ impl App {
             let _ = self.tools.voice.send(voice::Cmd::Look { seen, panel });
         }
     }
+    /// What the icon of the voice program says. A plain one means something only once there was another in this call.
+    pub fn voice_look(&mut self) {
+        let now = self.st.voice.as_ref().and_then(|c| self.st.tray.iter().find(|i| i.available() && voice::is_its_icon(c, &i.pin_key, &i.tip))).and_then(|i| i.image.as_deref()).map(voice::mark);
+        let now = now.filter(|m| *m != voice::Mark::Plain || self.st.voice_mark.is_some());
+        if self.st.voice_mark != now {
+            self.st.voice_mark = now;
+            self.touch(topic::VOICE);
+        }
+        self.tell_voice();
+    }
+    /// The window with the tools has a dot among the keys on the screen, and reads the number of the call here.
+    pub fn tell_voice(&mut self) {
+        let state = self.st.voice.as_ref().map_or(0, |_| self.st.voice_state().number());
+        if self.trial || self.tools.told == Some(state) {
+            return;
+        }
+        self.tools.told = Some(state);
+        if let Some(folder) = std::env::var_os("XDG_RUNTIME_DIR") {
+            let _ = std::fs::write(std::path::Path::new(&folder).join("glassisle-voice"), format!("{state} {}\n", std::process::id()));
+        }
+    }
     pub fn call(&mut self, c: Option<voice::Call>) {
         self.st.voice = c;
+        self.voice_look();
         self.call_looked_at();
     }
     pub fn recorded(&mut self, v: privacy::InUse) {
@@ -242,7 +280,13 @@ impl App {
     pub fn downloads_wanted(&mut self) {
         let c = &self.st.cfg;
         let on = |i| c.bar.order.contains(&i) || self.open == Some(What::Widget(i));
-        let want = (on(Island::Downloads) || on(Island::Steam) || c.notch.shows(smooth_core::notch::Activity::Downloads), c.downloads.sources.clone());
+        let listed = on(Island::Downloads) || on(Island::Steam) || c.notch.shows(smooth_core::notch::Activity::Downloads);
+        let mut from = if listed { c.downloads.sources.clone() } else { vec![] };
+        // The ring is around the browser, whatever the list shows.
+        if c.downloads.ring && !from.contains(&smooth_core::config::DownloadSource::Browsers) {
+            from.push(smooth_core::config::DownloadSource::Browsers);
+        }
+        let want = (listed || c.downloads.ring, from);
         if self.tools.wanted != want {
             let _ = self.tools.downloads.send(downloads::Cmd::Sources(want.1.clone()));
             let _ = self.tools.downloads.send(downloads::Cmd::On(want.0));
@@ -345,8 +389,28 @@ impl App {
             return false;
         };
         self.tools.web = Some((b.kind.id, self.st.wins.iter().map(|w| w.hwnd).max().unwrap_or(0)));
+        self.tools.sized = Some(Instant::now() + std::time::Duration::from_secs(15));
         os::apps::run(&b.exe, browsers::window_args(b.kind.family, url.as_deref()));
         true
+    }
+    /// The window of the search button is there: it gets the size that was chosen, above the bar.
+    pub fn browser_sized(&mut self) {
+        use smooth_core::config::WebSize;
+        if self.tools.sized.is_none_or(|t| t < Instant::now()) {
+            return;
+        }
+        let Some((kind, before)) = self.tools.web else { return };
+        let own = |w: &&os::wins::Win| w.hwnd > before && browsers::kind_of(&w.aumid).is_some_and(|k| k.id == kind);
+        let Some(uuid) = self.st.wins.iter().find(own).and_then(|w| self.uuids.get(&w.hwnd)).filter(|u| !u.is_empty()) else { return };
+        // As large as on Windows.
+        let size = match self.st.cfg.search.window {
+            WebSize::Small => Some((520.0, 460.0)),
+            WebSize::Medium => Some((660.0, 580.0)),
+            WebSize::Large => Some((900.0, 720.0)),
+            WebSize::Full => None,
+        };
+        os::wins::sized(uuid, size.map(|(w, h)| ((w * self.scale) as i32, (h * self.scale) as i32)));
+        self.tools.sized = None;
     }
     /// The window the search button has opened: forward, or away if it is in front. `false`: there is none any more.
     fn browser_again(&mut self) -> bool {
@@ -389,6 +453,12 @@ impl App {
                     let post = self.post.clone();
                     std::thread::spawn(move || post(Msg::TrayRows(t.pin_key.clone(), menu(&t, 0))));
                     return Some(false);
+                }
+                // Its window cannot come to the front by itself; the bar may bring it there.
+                let own = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd).is_some_and(|id| id == "glassisle-utility")).map(|w| w.hwnd);
+                if let (Click::Left, Some(h), true) = (c, own, t.is_utility()) {
+                    self.orders.push(crate::windows::Order::Activate(h));
+                    return Some(true);
                 }
                 click(&t, c, self.from.cx() as i32, self.from.y as i32);
                 return Some(true);
@@ -443,7 +513,16 @@ impl App {
                 let panel = self.open == Some(What::Widget(Island::Find));
                 return Some(!panel && self.browser_again() || self.browse(None));
             }
-            Act::WebAsk => self.st.web_ask = if self.st.web_ask.is_some() { None } else { Some(None) },
+            Act::WebAsk if self.st.web_ask.is_some() => self.st.web_ask = None,
+            Act::WebAsk => {
+                let panel = What::Widget(Island::Find);
+                if self.open.as_ref() != Some(&panel) {
+                    self.show(Some(panel), from, now);
+                }
+                self.st.web_ask = Some(None);
+                self.st.drafts.insert(Field::Search, Default::default());
+                self.st.results.clear();
+            }
             Act::Browser(id) => {
                 let then = self.st.web_ask.take();
                 self.set(|c| c.search.browser = (*id).into());

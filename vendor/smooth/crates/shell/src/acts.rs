@@ -556,14 +556,19 @@ impl App {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
                     }
-                    util::open(&u);
+                    // Utility: it has the settings of Windows on pages of its own.
+                    if !crate::controls::page(&u).is_some_and(util::utility) {
+                        util::open(&u);
+                    }
                 });
             }
             Act::Setting(p) => {
                 self.expect();
                 self.turn_away();
                 util::thread("open", move || {
-                    smooth_platform::tasks::open(&p);
+                    if !crate::controls::page(&p).is_some_and(util::utility) {
+                        smooth_platform::tasks::open(&p);
+                    }
                 });
             }
             Act::Reveal(p) => {

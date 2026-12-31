@@ -1,3 +1,4 @@
+import { LINUX } from '../lib/edition';
 import { Switch } from '../components/ui/Switch';
 import { cn } from '../lib/cn';
 import { ALL, targets, toggleMonitor } from './monitors';
@@ -36,13 +37,14 @@ export function ScreensPicker({
   const tall = compact ? 84 : 140;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3">
+      {/* Wayland tells no program where the pointer is. */}
+      {!LINUX && <div className="flex items-center justify-between gap-3">
         <span className="text-[12.5px] text-muted">
           Follow the mouse
           <span className="block text-[11px] text-faint">On the monitor the pointer is on</span>
         </span>
         <Switch label="Follow the mouse" checked={follow} onChange={() => onFollow(!follow)} />
-      </div>
+      </div>}
       <div
         role="group"
         aria-label={`Monitors that show the ${what}`}

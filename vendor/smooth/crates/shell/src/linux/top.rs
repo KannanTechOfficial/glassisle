@@ -50,6 +50,16 @@ enum Wish {
     /// Somebody is at the edge.
     Peek,
 }
+/// So far the pointer goes before a click becomes a drag, in units.
+const DRAG: f32 = 8.0;
+struct Haul {
+    /// Where in its window it was taken, and how far that window has gone since, in pixels.
+    from: (f32, f32),
+    off: (f32, f32),
+    going: bool,
+    /// The window is where it was last told to be. Until then the pointer is said to be somewhere it is not.
+    there: bool,
+}
 #[derive(Default)]
 pub struct Top {
     berth: Option<Berth>,
@@ -63,6 +73,8 @@ pub struct Top {
     closes: Option<Instant>,
     /// Clicked away at the edge: nothing opens until the pointer has left.
     shy: bool,
+    /// Held with the button, and maybe dragged to another edge.
+    haul: Option<Haul>,
     ignored: Option<u64>,
     played: bool,
     devices: core::Known,
@@ -75,6 +87,10 @@ pub struct Top {
 }
 
 impl App {
+    /// It has something to say in front of a window that fills the screen, where KWin hides it otherwise.
+    pub fn top_over(&self) -> bool {
+        self.covered() && self.top.view != View::Away
+    }
     fn top_wanted(&self) -> bool {
         self.st.cfg.notch.on || self.st.notch.sample.is_some()
     }
@@ -84,10 +100,15 @@ impl App {
         let n = &self.st.cfg.notch;
         self.top_wanted() && self.top.berth.is_some() && self.top.view != View::Away && n.side == Side::Top && (n.along - 0.5).abs() < 0.25
     }
+    /// It says the message itself, so nobody else has to.
+    pub fn top_tells(&self) -> bool {
+        self.top.view == View::Moment && view::toast(&self.st).is_some()
+    }
     /// Where its window belongs, in pixels, and how many of them are a unit. `None`: there is none.
     pub fn top_berth(&mut self) -> Option<(Berth, f32)> {
-        // On another screen only if it is to be on each.
-        if self.guest && self.st.cfg.notch.screens != smooth_core::notch::Screens::Every || !self.top_wanted() && self.top.pieces.is_empty() {
+        // On the main screen, on the one in use, or on each.
+        if !self.top_here() || !self.top_wanted() && self.top.pieces.is_empty() {
+            self.top.pieces.clear();
             self.top.berth = None;
             return None;
         }
@@ -163,9 +184,8 @@ impl App {
             news: self.st.notch.sample.is_some() || self.st.notch.news.is_some_and(|t| t > now),
             when: cfg.when,
             games: cfg.games,
-            // KWin keeps what is full screen above it.
-            full: !self.top_wanted(),
-            game: !self.top_wanted(),
+            full: !self.top_wanted() || self.covered(),
+            game: !self.top_wanted() || self.in_game(),
             // Also while what the pill of a top bar has opened is right below it.
             taken: self.open.as_ref().is_some_and(|w| berth.bar || layout::split(&self.st) && cfg.side == Side::Top && *w != What::Start && crate::parts::overlay::panel_owner(w) == Some(smooth_core::config::Island::Pill)),
         };
@@ -179,10 +199,10 @@ impl App {
             View::Open => open.map(Face::Open),
             View::Ringing => Some(Face::Ringing),
         };
-        let was = self.top_there();
+        let was = (self.top_there(), self.top_tells());
         self.top.view = v;
         self.in_black(|a| a.top_arrange(face, open, &berth, now));
-        if was != self.top_there() {
+        if was != (self.top_there(), self.top_tells()) {
             self.sides(now);
         }
     }
@@ -436,6 +456,21 @@ impl App {
         if let (Some((slide, r)), Some((x, _))) = (self.top.grab.clone(), self.top.pointer) {
             return self.slide(&slide, ((x - r.x) / r.w).clamp(0.0, 1.0));
         }
+        if to.is_none() {
+            // As long as the button is down, the pointer stays with the window: it was let go somewhere else.
+            self.top_let_go();
+        }
+        if let (Some(h), Some(to)) = (self.top.haul.as_mut(), to) {
+            let d = (to.0 - h.from.0, to.1 - h.from.1);
+            h.going |= d.0.hypot(d.1) > DRAG * k;
+            if h.going {
+                if h.there && d != (0.0, 0.0) {
+                    (h.off, h.there) = ((h.off.0 + d.0, h.off.1 + d.1), false);
+                }
+                (self.top.opens, self.top.closes, self.top.hover) = (None, None, None);
+            }
+            return;
+        }
         self.top_point();
         let Some(at) = self.top.pointer else {
             (self.top.opens, self.top.shy) = (None, false);
@@ -468,7 +503,44 @@ impl App {
     pub fn top_hand(&self) -> bool {
         self.top.hover.is_some()
     }
+    /// How far it was dragged from its place, in pixels.
+    pub fn top_off(&self) -> (i32, i32) {
+        self.top.haul.as_ref().filter(|h| h.going).map_or((0, 0), |h| (h.off.0.round() as i32, h.off.1.round() as i32))
+    }
+    /// Nobody will say any more that the button is up, so it goes back to its place.
+    pub fn top_let_go(&mut self) {
+        self.top.dirty |= self.top.haul.take().is_some_and(|h| h.going);
+    }
+    /// Its window is where it was told to be.
+    pub fn top_came(&mut self) {
+        if let Some(h) = &mut self.top.haul {
+            h.there = true;
+        }
+    }
+    /// It was let go: from there to the nearest edge, where it stays from now on.
+    fn top_land(&mut self, off: (f32, f32)) {
+        let (Some(b), k, now) = (self.top.berth, self.top.k, Instant::now()) else { return };
+        let Some(r) = self.top.pieces.iter().find(|p| !p.leaves && !matches!(p.face, Face::Bubble(_))).map(|p| p.rect(now)) else { return };
+        let mid = ((b.at.0 as f32 + off.0 + r.cx() * k) as i32, (b.at.1 as f32 + off.1 + r.cy() * k) as i32);
+        let (w, h) = ((self.screen.0 * self.scale).round() as i32, (self.screen.1 * self.scale).round() as i32);
+        let (side, along) = core::nearest((0, 0, w, h), mid);
+        self.set(|c| (c.notch.side, c.notch.along) = (side, along));
+        // It comes out of the new edge.
+        (self.top.berth, self.top.pointer, self.top.dirty) = (None, None, true);
+        self.top.pieces.clear();
+        self.sides(now);
+    }
     pub fn top_pressed(&mut self, right: bool, now: Instant) {
+        let Some(at) = self.top.pointer else { return };
+        let slides = || matches!(self.top_hit(at), Some((_, Some(Spot { act: Act::Slide(_), .. }))));
+        if !right && self.top_hit(at).is_some() && !slides() {
+            let k = self.top.k;
+            self.top.haul = Some(Haul { from: (at.0 * k, at.1 * k), off: (0.0, 0.0), going: false, there: true });
+            return;
+        }
+        self.top_clicked(right, now);
+    }
+    fn top_clicked(&mut self, right: bool, now: Instant) {
         let Some(at) = self.top.pointer else { return };
         let Some((n, spot)) = self.top_hit(at) else {
             self.top.shy = true;
@@ -493,9 +565,26 @@ impl App {
         self.touch(topic::VIEW);
     }
     pub fn top_released(&mut self) {
+        match self.top.haul.take() {
+            Some(h) if h.going => return self.top_land(h.off),
+            Some(_) => return self.top_clicked(false, Instant::now()),
+            None => {}
+        }
         if let Some((Slide::Seek, _)) = self.top.grab.take() {
             self.seek();
         }
+    }
+
+    /// All of it that does something, and where on the screen, for screen readers.
+    pub fn top_spots(&self) -> Vec<(String, Spot, Rect)> {
+        let (Some(b), now) = (self.top.berth, Instant::now()) else { return vec![] };
+        let (k, big) = (self.top.k / self.scale, self.scale);
+        let one = |p: &Piece, s: &Spot| {
+            let (at, name) = (p.rect(now), format!("{:?}", p.face));
+            let r = s.r.offset(at.x, at.y);
+            (name, s.clone(), rect(b.at.0 as f32 / big + r.x * k, b.at.1 as f32 / big + r.y * k, r.w * k, r.h * k))
+        };
+        self.top.pieces.iter().filter(|p| !p.leaves).flat_map(|p| p.page.out.spots.iter().map(move |s| one(p, s))).collect()
     }
 
     // Pictures.

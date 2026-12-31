@@ -260,8 +260,12 @@ impl App {
     }
     /// The bar stays in front of a game that fills the screen, because somebody wants it to.
     pub fn over_game(&self) -> bool {
+        !self.st.cfg.games.step_aside && self.in_game()
+    }
+    /// A game fills the screen.
+    pub fn in_game(&self) -> bool {
         let one = |w: &&os::wins::Win| w.hwnd == self.st.active;
-        !self.st.cfg.games.step_aside && self.covered() && self.st.wins.iter().find(one).is_some_and(|w| os::glassed::is_game(&w.aumid, &w.exe, &self.st.cfg.games.exes))
+        self.covered() && self.st.wins.iter().find(one).is_some_and(|w| os::glassed::is_game(&w.aumid, &w.exe, &self.st.cfg.games.exes))
     }
     /// Whether a window lies where the bar is, at the upper or at the lower edge.
     fn reached(&self, low: bool) -> bool {
@@ -340,7 +344,12 @@ impl App {
         let gone = GONE.max(crate::layout::strip(&self.st) + 20.0);
         // The island at the top takes the place of the pill. What only the pill can say comes out below it.
         let island = dock && self.top_there();
-        let below = island && matches!(self.st.pill(), Pill::Toast | Pill::Shot | Pill::Code);
+        let below = island
+            && match self.st.pill() {
+                Pill::Toast => !self.top_tells(),
+                Pill::Shot | Pill::Code => true,
+                _ => false,
+            };
         if side != self.life.side {
             self.life.side = side;
         }

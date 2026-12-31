@@ -2,6 +2,7 @@
 import { version as appVersion } from '../../package.json';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { mockEmit } from './events';
+import { mockControl } from './controlMocks';
 import { mockKeyboard } from './keyboardMocks';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -236,6 +237,12 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       return null as T;
     case 'power_plans_removed':
       return [{ guid: 'a1841308-3541-4fab-bc81-f71556f20b4a', name: 'Power saver', removedAtMs: Date.now() - 3_600_000 }] as T;
+    case 'control_wanted':
+      return null as T;
+    case 'control_page':
+      return mockControl(String(args?.id)) as T;
+    case 'control_act':
+      return '' as T;
     case 'power_plans_list':
       return [
         { guid: '381b4222-f694-41f0-9685-ff5bb260df2e', name: 'Balanced', active: true },

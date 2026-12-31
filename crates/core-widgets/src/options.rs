@@ -599,7 +599,8 @@ const GROUPS_MAX: usize = 4;
 const FIXED_ISLANDS: &[&str] = &["status", "pill", "apps"];
 
 const DEFAULT_ICON_SIZE: f64 = 26.0;
-const ICON_SIZES: std::ops::RangeInclusive<f64> = 16.0..=32.0;
+/// The dock of the Linux bar goes further.
+const ICON_SIZES: std::ops::RangeInclusive<f64> = 16.0..=if cfg!(windows) { 32.0 } else { 64.0 };
 
 fn is_accent(text: &str) -> bool {
     matches!(text, "" | "windows")

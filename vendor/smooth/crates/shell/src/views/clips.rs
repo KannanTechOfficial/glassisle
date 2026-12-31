@@ -305,7 +305,12 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     }
     a.cut_bottom(8.0);
 
-    if let Some(p) = i.face() {
+    // GlassIsle: also the first page of a PDF and a picture out of a video.
+    let page = match &i.kind {
+        StashKind::Files(f) if f.len() == 1 && cfg!(not(windows)) => f.first().map(String::as_str).filter(|f| has_page(f)),
+        _ => None,
+    };
+    if let Some(p) = i.face().or(page) {
         // The small one stands in until the large one is there.
         let large = st.icon(&format!("{BIG}{p}"));
         match large.or_else(|| st.icon(&format!("preview:{p}"))) {
@@ -361,6 +366,11 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
         }
         _ => tile(ui, i, a.center(96.0, 96.0), 22.0),
     }
+}
+/// Those that `glimpse` makes a picture of.
+fn has_page(path: &str) -> bool {
+    let end = path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    ["pdf", "mp4", "mkv", "webm", "mov", "avi", "m4v", "mpg", "mpeg", "ogv", "wmv"].contains(&end.as_str())
 }
 /// A picture as large as fits, but a small one is not blown up much.
 fn framed(ui: &Ui, b: &smooth_compose::Bitmap, a: Rect) {

@@ -2,8 +2,8 @@
 //! is a place for tray icons. In Plasma both are part of the panels.
 use super::notify::{note, Cmd, Event, Note, BUTTONS, MOST};
 use crate::Post;
-use smooth_core::toast::Click;
 use serde_json::{json, Value};
+use smooth_core::toast::Click;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
@@ -138,7 +138,19 @@ fn read(text: &str) -> Vec<Note> {
     let one = |v: Value| {
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
         let click = v["file"].as_str().map(|f| Click::Open(f.into()));
-        Some(Note { id: v["id"].as_u64()? as u32, app: s("app"), aumid: s("aumid"), title: s("title"), body: s("body"), at: v["at"].as_i64()?, face: None, click, source: None, tray: None, asks: false })
+        Some(Note {
+            id: v["id"].as_u64()? as u32,
+            app: s("app"),
+            aumid: s("aumid"),
+            title: s("title"),
+            body: s("body"),
+            at: v["at"].as_i64()?,
+            face: None,
+            click,
+            source: None,
+            tray: None,
+            asks: false,
+        })
     };
     all.into_iter().filter_map(one).take(MOST).collect()
 }

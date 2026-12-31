@@ -38,6 +38,7 @@ core-process = { path = "../core-process" }
 core-drivers = { path = "../core-drivers" }
 core-widgets = { path = "../core-widgets" }
 core-color = { path = "../core-color" }
+core-control = { path = "../core-control" }
 sha2 = "0.11"
 base64 = "0.22"
 serde.workspace = true
@@ -78,6 +79,9 @@ windows = { version = "0.62", features = [
 smithay-client-toolkit = { version = "0.21", default-features = false }
 cosmic-text = "0.19"
 zbus = "5"
+# The keys on the screen: their picture (src/hud/board.rs), and reading them (src/keyboard/devices.rs).
+resvg = { version = "0.51", default-features = false }
+rustix = { version = "1", features = ["event", "fs"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # The test with real windows, on a desktop that is not shown (src/hud/window.rs).

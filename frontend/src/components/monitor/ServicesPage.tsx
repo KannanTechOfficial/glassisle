@@ -1,5 +1,6 @@
 import { Lock, Play, RefreshCw, RotateCcw, Search, ShieldAlert, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { LINUX } from '../../lib/edition';
 import { invoke } from '../../lib/bridge';
 import { messageOf } from '../../lib/errors';
 import { notify } from '../../stores/notificationStore';
@@ -17,7 +18,8 @@ type Filter = 'all' | 'running' | 'stopped' | 'changed';
 
 /** One column template for the header and every row, so they line up. */
 const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_104px_176px_112px] items-center gap-3';
-const EDITABLE: StartType[] = ['automatic', 'delayed', 'manual', 'disabled'];
+// systemd has no later start.
+const EDITABLE: StartType[] = LINUX ? ['automatic', 'manual', 'disabled'] : ['automatic', 'delayed', 'manual', 'disabled'];
 
 const STATE: Record<ServiceInfo['state'], { label: string; tone: Tone }> = {
   running: { label: 'Running', tone: 'good' },

@@ -32,7 +32,6 @@ pub enum Cmd {
     Decline(u64),
 }
 
-
 use crate::calling::{bare, caller_in, has_video, is_phrase, kind_by_id, kind_by_name, Kind};
 use crate::notify::Note;
 use serde_json::Value;
@@ -83,7 +82,11 @@ pub(crate) fn of(n: &Note, asked: &Value) -> Option<Ringing> {
 /// What its program calls that button.
 pub(crate) fn button(id: u32, yes: bool) -> Option<String> {
     let r = NOW.lock().ok()?.take_if(|r| r.id == id)?;
-    if yes { r.answer } else { r.decline }
+    if yes {
+        r.answer
+    } else {
+        r.decline
+    }
 }
 /// `false`: its program has no such button, so it is only not shown any more.
 pub fn answer(to: &Sender<crate::notify::Cmd>, id: u64, yes: bool) -> bool {

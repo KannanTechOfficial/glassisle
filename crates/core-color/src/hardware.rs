@@ -229,6 +229,26 @@ mod imp {
         }
     }
 
+    /// `sRGB`, `EDID` or `ICC`. Only the file of KWin tells it.
+    fn source_of(device: &str) -> Option<String> {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
+        let text = std::fs::read(config.join("kwinoutputconfig.json")).ok()?;
+        source_in(&serde_json::from_slice(&text).ok()?, device)
+    }
+    pub(super) fn source_in(all: &serde_json::Value, device: &str) -> Option<String> {
+        all.as_array()?
+            .iter()
+            .filter(|part| part["name"] == "outputs")
+            .filter_map(|part| part["data"].as_array())
+            .flatten()
+            .find(|output| output["connectorName"] == device)?["colorProfileSource"]
+            .as_str()
+            .map(str::to_owned)
+    }
+
     /// The profile of that monitor now; empty without one.
     fn profile_of(device: &str) -> Result<String, String> {
         let said = kscreen(&["-j".to_owned()])?;
@@ -293,10 +313,19 @@ mod imp {
         }
         let set = |what: &str, value: &str| format!("output.{}.{what}.{value}", look.device);
         if *look == Look::plain(&look.device) {
-            kscreen(&[set("iccprofile", ""), set("colorProfileSource", "sRGB")])?;
+            let before = std::fs::read_to_string(folder.join(format!("{}.before", look.device)));
+            let source = match before.as_deref() {
+                Ok("EDID") => "EDID",
+                _ => "sRGB",
+            };
+            kscreen(&[set("iccprofile", ""), set("colorProfileSource", source)])?;
             forget(&folder, &look.device, None);
         } else {
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+            // Where its colours came from before the first change of ours.
+            if let Some(source) = source_of(&look.device).filter(|source| source != "ICC") {
+                let _ = std::fs::write(folder.join(format!("{}.before", look.device)), source);
+            }
             // Another name each time: Plasma reads a profile it has only once.
             let moment = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -367,4 +396,17 @@ mod imp {
             show(&look)
         }
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn reads_where_the_colours_come_from() {
+    let all = serde_json::json!([{ "name": "setups" }, { "name": "outputs", "data": [
+        { "connectorName": "eDP-1", "colorProfileSource": "EDID" }, { "connectorName": "DP-1" }
+    ]}]);
+    let of = |device| imp::source_in(&all, device);
+    assert_eq!(
+        (of("eDP-1").as_deref(), of("DP-1"), of("x")),
+        (Some("EDID"), None, None)
+    );
 }

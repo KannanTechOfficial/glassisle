@@ -1,3 +1,4 @@
+import { LINUX } from '../../lib/edition';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { Switch } from '../ui/Switch';
@@ -10,7 +11,7 @@ export function DownloadSources({ options }: { options: WidgetOptions }) {
   const toggle = (id: string) => apply({ downloadSources: chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id] });
   return (
     <ul className="flex flex-col divide-y divide-[var(--border)]" aria-label="Where to look for downloads">
-      {DOWNLOAD_SOURCES.map(({ id, label, hint }) => (
+      {DOWNLOAD_SOURCES.filter(({ id }) => !LINUX || id === 'steam' || id === 'browsers').map(({ id, label, hint }) => (
         <li key={id} className="flex items-center gap-3 py-2">
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-medium text-text">{label}</p>

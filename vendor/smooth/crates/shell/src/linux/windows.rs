@@ -1,17 +1,17 @@
 //! The windows of other programs, as KWin tells its own task manager about them. It only tells programs whose `.desktop` file asks
 //! for it, see `install`.
+use crate::life::Place;
 use crate::window::Bar;
 use sctk::reexports::client::globals::GlobalList;
 use sctk::reexports::client::{Connection, Dispatch, Proxy, QueueHandle};
 use smithay_client_toolkit as sctk;
-use crate::life::Place;
 use smooth_core::{rect, Rect};
 use smooth_platform::wins::Win;
 use std::path::PathBuf;
 use std::time::Instant;
+use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput;
 use wayland_protocols_plasma::plasma_virtual_desktop::client::org_kde_plasma_virtual_desktop::{self as desktop, OrgKdePlasmaVirtualDesktop};
 use wayland_protocols_plasma::plasma_virtual_desktop::client::org_kde_plasma_virtual_desktop_management::{self as desktops, OrgKdePlasmaVirtualDesktopManagement};
-use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput;
 use wayland_protocols_plasma::plasma_window_management::client::org_kde_plasma_window::{self as window, OrgKdePlasmaWindow};
 use wayland_protocols_plasma::plasma_window_management::client::org_kde_plasma_window_management::{self as management, OrgKdePlasmaWindowManagement, State};
 
@@ -72,7 +72,17 @@ impl Windows {
         if let Some(k) = &keys {
             k.authenticate("GlassIsle".into(), "to paste from the clipboard list".into());
         }
-        Windows { screen: rect(0.0, 0.0, 0.0, 0.0), keys, bare: false, manager: globals.bind(qh, 13..=16, ()).ok(), all: vec![], recent: vec![], next: 1, _desktops: globals.bind(qh, 1..=2, ()).ok(), shown: String::new() }
+        Windows {
+            screen: rect(0.0, 0.0, 0.0, 0.0),
+            keys,
+            bare: false,
+            manager: globals.bind(qh, 13..=16, ()).ok(),
+            all: vec![],
+            recent: vec![],
+            next: 1,
+            _desktops: globals.bind(qh, 1..=2, ()).ok(),
+            shown: String::new(),
+        }
     }
     /// Where the windows are.
     /// With where its own screen begins, and how large that is. What is on another one does not lie behind this bar.
@@ -80,7 +90,11 @@ impl Windows {
         let (s, many) = (self.screen, self.screen.w > 0.0);
         let here = |w: &Known| !many || self.on(w);
         let seen = |w: &Known| !self.bare && !w.win.minimized && (w.everywhere || w.desktops.is_empty() || self.shown.is_empty() || w.desktops.contains(&self.shown));
-        self.all.iter().filter(|w| w.ready && !w.aside).map(|w| Place { hwnd: w.win.hwnd, full: w.full, max: w.max, seen: seen(w) && here(w), r: if many { w.r.offset(-s.x, -s.y) } else { w.r } }).collect()
+        self.all
+            .iter()
+            .filter(|w| w.ready && !w.aside)
+            .map(|w| Place { hwnd: w.win.hwnd, full: w.full, max: w.max, seen: seen(w) && here(w), r: if many { w.r.offset(-s.x, -s.y) } else { w.r } })
+            .collect()
     }
     /// Most of it is on the screen of this bar.
     fn on(&self, w: &Known) -> bool {
@@ -95,10 +109,13 @@ impl Windows {
         let shown = || self.all.iter().filter(|w| w.ready && !w.aside);
         let ids: Vec<isize> = shown().map(|w| w.win.hwnd).collect();
         let sorted = smooth_core::tasks::by_use(&ids, &self.recent);
-        let list = sorted.iter().filter_map(|h| {
-            let w = shown().find(|w| w.win.hwnd == *h)?;
-            Some(Win { monitor: isize::from(!self.on(w)), ..w.win.clone() })
-        }).collect();
+        let list = sorted
+            .iter()
+            .filter_map(|h| {
+                let w = shown().find(|w| w.win.hwnd == *h)?;
+                Some(Win { monitor: isize::from(!self.on(w)), ..w.win.clone() })
+            })
+            .collect();
         let active = shown().find(|w| w.active).map_or(0, |w| w.win.hwnd);
         (list, active, shown().filter(|w| w.attention).map(|w| w.win.hwnd).collect())
     }
@@ -157,7 +174,20 @@ impl Dispatch<OrgKdePlasmaWindowManagement, ()> for Bar {
             let hwnd = w.next;
             w.next += 1;
             let win = Win { hwnd, title: String::new(), aumid: String::new(), exe: String::new(), pid: 0, minimized: false, monitor: 0 };
-            w.all.push(Known { proxy: m.get_window_by_uuid(uuid.clone(), qh, hwnd), uuid, win, ready: false, aside: false, active: false, attention: false, full: false, max: false, everywhere: false, r: rect(0.0, 0.0, 0.0, 0.0), desktops: vec![] });
+            w.all.push(Known {
+                proxy: m.get_window_by_uuid(uuid.clone(), qh, hwnd),
+                uuid,
+                win,
+                ready: false,
+                aside: false,
+                active: false,
+                attention: false,
+                full: false,
+                max: false,
+                everywhere: false,
+                r: rect(0.0, 0.0, 0.0, 0.0),
+                desktops: vec![],
+            });
         }
     }
 }

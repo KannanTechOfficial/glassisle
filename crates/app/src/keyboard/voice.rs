@@ -25,8 +25,72 @@ pub struct Voice {
     pub widgets: bool,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub use imp::{Listener, widgets_running};
+
+/// On Linux the widgets keep a small file while they run: the number of the
+/// call and that of their process.
+#[cfg(target_os = "linux")]
+mod imp {
+    use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+    use std::time::Duration;
+
+    const LOOK: Duration = Duration::from_millis(250);
+
+    fn read(said: &str, runs: impl Fn(u32) -> bool) -> Option<u8> {
+        let (state, process) = said.trim().split_once(' ')?;
+        let process = process.parse().ok()?;
+        super::state_of(state.parse().ok()?).filter(|_| runs(process))
+    }
+
+    fn state() -> Option<u8> {
+        let folder = std::env::var_os("XDG_RUNTIME_DIR")?;
+        let file = std::path::Path::new(&folder).join("glassisle-voice");
+        let runs = |process| std::path::Path::new(&format!("/proc/{process}")).exists();
+        read(&std::fs::read_to_string(file).ok()?, runs)
+    }
+
+    pub fn widgets_running() -> bool {
+        state().is_some()
+    }
+
+    /// Looks while it is there; dropping it ends that.
+    pub struct Listener {
+        _until: Sender<()>,
+    }
+
+    impl Listener {
+        pub fn start(send: impl Fn(u8) + Send + 'static) -> Option<Self> {
+            let (until, ended) = channel::<()>();
+            std::thread::Builder::new()
+                .name("keyboard-voice".to_owned())
+                .spawn(move || {
+                    let mut last = 0;
+                    loop {
+                        let now = state().unwrap_or(0);
+                        if now != last {
+                            last = now;
+                            send(now);
+                        }
+                        if ended.recv_timeout(LOOK) != Err(RecvTimeoutError::Timeout) {
+                            return;
+                        }
+                    }
+                })
+                .ok()?;
+            Some(Self { _until: until })
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn only_a_call_of_widgets_that_run_counts() {
+        assert_eq!(read("3 77\n", |p| p == 77), Some(3));
+        assert_eq!(read("3 77", |_| false), None);
+        assert_eq!(read("9 77", |_| true), None);
+        assert_eq!(read("", |_| true), None);
+    }
+}
 
 #[cfg(windows)]
 mod imp {

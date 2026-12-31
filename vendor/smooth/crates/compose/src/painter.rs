@@ -212,7 +212,12 @@ impl Shared {
             }
             let to = m.textPosition as usize + if trail.as_bool() { m.length as usize } else { 0 };
             let mut n = 0;
-            text.chars().take_while(|c| { n += c.len_utf16(); n <= to }).count()
+            text.chars()
+                .take_while(|c| {
+                    n += c.len_utf16();
+                    n <= to
+                })
+                .count()
         }
     }
     /// Utility: where the caret stands before character `at` of such a paragraph, and how high it is.

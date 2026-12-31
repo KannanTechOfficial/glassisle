@@ -130,28 +130,39 @@ impl TelemetryStore {
     /// Recomputes the hourly and daily rollups of today and yesterday. Older
     /// ones are complete, and lose their samples one by one.
     pub fn rollup(&mut self, now_ms: i64) -> Result<(), StorageError> {
+        // SQLite knows the time zone of the computer.
+        let ahead: i64 = self.conn.query_row(
+            "SELECT CAST(strftime('%s', 'now', 'localtime') AS INTEGER) - CAST(strftime('%s', 'now') AS INTEGER)",
+            [],
+            |row| row.get(0),
+        )?;
+        self.rollup_in(now_ms, ahead * 1000)
+    }
+
+    /// The same, `ahead` milliseconds before UTC: a day begins at midnight of
+    /// whoever looks at it.
+    fn rollup_in(&mut self, now_ms: i64, ahead: i64) -> Result<(), StorageError> {
+        const HOUR_MS: i64 = 3_600_000;
         const DAY_MS: i64 = 86_400_000;
-        let since = (now_ms / DAY_MS - 1) * DAY_MS;
-        self.conn.execute_batch(&format!(
-            "INSERT INTO agg_hour (bucket_ms, cpu_avg, cpu_max, ram_avg, ram_max, rx_sum, tx_sum)
-             SELECT (t_ms / 3600000) * 3600000,
-                    AVG(cpu_percent), MAX(cpu_percent), AVG(ram_percent), MAX(ram_percent),
-                    SUM(rx_bytes), SUM(tx_bytes)
-             FROM samples WHERE t_ms >= {since} GROUP BY (t_ms / 3600000) * 3600000
-             ON CONFLICT(bucket_ms) DO UPDATE SET
-                cpu_avg=excluded.cpu_avg, cpu_max=excluded.cpu_max,
-                ram_avg=excluded.ram_avg, ram_max=excluded.ram_max,
-                rx_sum=excluded.rx_sum, tx_sum=excluded.tx_sum;
-             INSERT INTO agg_day (bucket_ms, cpu_avg, cpu_max, ram_avg, ram_max, rx_sum, tx_sum)
-             SELECT (t_ms / 86400000) * 86400000,
-                    AVG(cpu_percent), MAX(cpu_percent), AVG(ram_percent), MAX(ram_percent),
-                    SUM(rx_bytes), SUM(tx_bytes)
-             FROM samples WHERE t_ms >= {since} GROUP BY (t_ms / 86400000) * 86400000
-             ON CONFLICT(bucket_ms) DO UPDATE SET
-                cpu_avg=excluded.cpu_avg, cpu_max=excluded.cpu_max,
-                ram_avg=excluded.ram_avg, ram_max=excluded.ram_max,
-                rx_sum=excluded.rx_sum, tx_sum=excluded.tx_sum;"
-        ))?;
+        let since = ((now_ms + ahead).div_euclid(DAY_MS) - 1) * DAY_MS - ahead;
+        let all = self.conn.transaction()?;
+        for (table, length) in [("agg_hour", HOUR_MS), ("agg_day", DAY_MS)] {
+            let bucket = format!("((t_ms + {ahead}) / {length}) * {length} - {ahead}");
+            // Those that begin elsewhere were made in another time zone.
+            all.execute_batch(&format!(
+                "DELETE FROM {table} WHERE bucket_ms >= {since} AND (bucket_ms + {ahead}) % {length} <> 0;
+                 INSERT INTO {table} (bucket_ms, cpu_avg, cpu_max, ram_avg, ram_max, rx_sum, tx_sum)
+                 SELECT {bucket},
+                        AVG(cpu_percent), MAX(cpu_percent), AVG(ram_percent), MAX(ram_percent),
+                        SUM(rx_bytes), SUM(tx_bytes)
+                 FROM samples WHERE t_ms >= {since} GROUP BY {bucket}
+                 ON CONFLICT(bucket_ms) DO UPDATE SET
+                    cpu_avg=excluded.cpu_avg, cpu_max=excluded.cpu_max,
+                    ram_avg=excluded.ram_avg, ram_max=excluded.ram_max,
+                    rx_sum=excluded.rx_sum, tx_sum=excluded.tx_sum;"
+            ))?;
+        }
+        all.commit()?;
         Ok(())
     }
 
@@ -254,13 +265,13 @@ mod tests {
         const DAY_MS: i64 = 86_400_000;
         store.record(&sample(DAY_MS + 1, 20.0)).unwrap();
         store.record(&sample(DAY_MS + 2, 40.0)).unwrap();
-        store.rollup(DAY_MS + 3).unwrap();
+        store.rollup_in(DAY_MS + 3, 0).unwrap();
         store
             .conn
             .execute("DELETE FROM samples WHERE t_ms = ?1", params![DAY_MS + 1])
             .unwrap();
         let later = 9 * DAY_MS;
-        store.rollup(later).unwrap();
+        store.rollup_in(later, 0).unwrap();
         let history = store.history(HistoryRange::OneMonth, later).unwrap();
         assert!((history[0].cpu_percent - 30.0).abs() < 0.01);
     }
@@ -271,10 +282,31 @@ mod tests {
         let base = 3_600_000; // one hour boundary
         store.record(&sample(base + 10, 20.0)).unwrap();
         store.record(&sample(base + 20, 40.0)).unwrap();
-        store.rollup(base).unwrap();
+        store.rollup_in(base, 0).unwrap();
         let now = base * 24;
         let history = store.history(HistoryRange::OneDay, now).unwrap();
         assert_eq!(history.len(), 1);
         assert!((history[0].cpu_percent - 30.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_day_begins_at_midnight_here() {
+        const HOUR: i64 = 3_600_000;
+        const INDIA: i64 = 11 * HOUR / 2;
+        let mut store = TelemetryStore::open_in_memory().unwrap();
+        // 23:00 and 01:00 in India are the same day of UTC.
+        let midnight = 10 * 24 * HOUR - INDIA;
+        store.record(&sample(midnight - HOUR, 20.0)).unwrap();
+        store.record(&sample(midnight + HOUR, 60.0)).unwrap();
+        let now = midnight + 2 * HOUR;
+        // What an older version added up in UTC goes.
+        store.rollup_in(now, 0).unwrap();
+        store.rollup_in(now, INDIA).unwrap();
+        let days = store.history(HistoryRange::OneMonth, now).unwrap();
+        let seen: Vec<_> = days
+            .iter()
+            .map(|d| (d.t_ms, d.cpu_percent.round()))
+            .collect();
+        assert_eq!(seen, [(midnight - 24 * HOUR, 20.0), (midnight, 60.0)]);
     }
 }

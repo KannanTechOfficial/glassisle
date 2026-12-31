@@ -53,6 +53,12 @@ pub fn debloat_presets() -> Vec<core_debloat::DebloatPreset> {
     core_debloat::presets()
 }
 
+/// Whether this computer can make a restore point.
+#[tauri::command]
+pub fn restore_point_possible() -> bool {
+    core_system::restore_point::possible()
+}
+
 /// Creates a System Restore point before a batch of changes.
 #[tauri::command]
 pub async fn create_restore_point(app: AppHandle, description: String) -> Result<(), String> {
@@ -62,7 +68,11 @@ pub async fn create_restore_point(app: AppHandle, description: String) -> Result
             .begin(&app, "restore-point", "Create restore point");
         job.progress(
             None,
-            "Asking Windows for a restore point (can take a minute)",
+            if cfg!(windows) {
+                "Asking Windows for a restore point (can take a minute)"
+            } else {
+                "Asking Timeshift for a restore point (can take a minute)"
+            },
         );
         let result = core_system::restore_point::create(&description);
         let audit = app.state::<AuditService>();

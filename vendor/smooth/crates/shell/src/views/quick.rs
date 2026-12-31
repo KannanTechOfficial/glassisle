@@ -2,8 +2,8 @@
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::tr;
 use smooth_core::bluetooth::DeviceKind;
+use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::displays::Show;
 use smooth_platform::net::Bluetooth;
@@ -189,7 +189,16 @@ fn main(ui: &mut Ui, mut a: Rect) {
         Some(d) => &d.name,
         None => tr("On"),
     };
-    wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, if n.bluetooth.is_some() { Act::Bluetooth(!bt) } else { Act::Open(What::Quick(Quick::Bluetooth)) }, n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
+    wide(
+        ui,
+        row[1],
+        g::BLUETOOTH,
+        "Bluetooth",
+        sub,
+        bt,
+        if n.bluetooth.is_some() { Act::Bluetooth(!bt) } else { Act::Open(What::Quick(Quick::Bluetooth)) },
+        n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))),
+    );
     a.cut_top(8.0);
     // Utility: a computer without a battery has nothing to save, so the sound gets the whole row there.
     let row = a.cut_top(62.0).columns(if st.battery.is_some() { 2 } else { 1 }, 8.0);

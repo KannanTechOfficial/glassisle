@@ -213,7 +213,8 @@ export function StartupPage() {
                 >
                   <FolderSearch size={13} aria-hidden />
                 </button>
-                <button
+                {/* One for all users belongs to a package; it can only be switched off. */}
+                {!entry.id.startsWith('autostart-all:') && <button
                   type="button"
                   title="Remove entry"
                   aria-label={`Remove ${entry.name}`}
@@ -222,7 +223,7 @@ export function StartupPage() {
                   onClick={() => setRemoving(entry)}
                 >
                   <Trash2 size={13} aria-hidden />
-                </button>
+                </button>}
               </div>
             </div>
           </article>

@@ -1,5 +1,6 @@
 import { ArrowUp, ChevronRight, File as FileIcon, Folder, FolderSearch, LayoutList, Map as MapIcon, RefreshCw, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { crumbs, isDriveRoot } from '../../lib/paths';
 import { invoke } from '../../lib/bridge';
 import { messageOf, wasCancelled } from '../../lib/errors';
 import { cn } from '../../lib/cn';
@@ -36,22 +37,6 @@ const EXT_CATEGORY: [RegExp, FileCategory][] = [
 
 function categoryOf(name: string): FileCategory {
   return EXT_CATEGORY.find(([pattern]) => pattern.test(name))?.[1] ?? 'other';
-}
-
-function isDriveRoot(path: string): boolean {
-  return /^[a-z]:\\?$/i.test(path);
-}
-
-function crumbs(root: string, current: string): { label: string; path: string }[] {
-  const base = root.replace(/\\$/, '');
-  const rest = current.length > base.length ? current.slice(base.length).replace(/^\\/, '') : '';
-  const out = [{ label: isDriveRoot(root) ? root.replace(/\\?$/, '\\') : base.split('\\').pop() ?? base, path: root }];
-  let path = base;
-  for (const part of rest.split('\\').filter(Boolean)) {
-    path = `${path}\\${part}`;
-    out.push({ label: part, path });
-  }
-  return out;
 }
 
 type View = 'list' | 'map';

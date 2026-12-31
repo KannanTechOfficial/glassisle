@@ -11,6 +11,9 @@
 //! open) and nowhere else. Nothing is logged, stored, counted, put into
 //! telemetry or written to the audit log.
 
+#[cfg(target_os = "linux")]
+#[path = "devices.rs"]
+mod input;
 #[cfg(windows)]
 mod input;
 pub mod parse;
@@ -232,10 +235,10 @@ impl Sinks {
 #[derive(Default)]
 struct Running {
     shown: Vec<u16>,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     listener: Option<input::Listener>,
     /// Only while the dot is wanted: switched on, with the keys on screen.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     voice: Option<voice::Listener>,
 }
 
@@ -287,13 +290,13 @@ impl KeyboardStore {
     }
 
     /// Starts, restarts or stops the thread to match what is wanted.
-    #[cfg_attr(not(windows), allow(unused_variables))]
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_variables))]
     pub fn sync(&self, app: &AppHandle) {
         let mut running = self.running.lock().unwrap();
         let settings = self.get();
         let page = self.sinks.page.load(Ordering::Relaxed);
         self.sinks.hud.store(settings.enabled, Ordering::Relaxed);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if !(settings.enabled && settings.voice_dot) {
             if running.voice.take().is_some() {
                 self.sinks.say_voice(app, 0);
@@ -313,7 +316,7 @@ impl KeyboardStore {
         if shown == running.shown {
             return;
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             // The old thread gives its registration back before the new one.
             running.listener = None;
@@ -346,6 +349,13 @@ pub async fn keyboard_set(
     store: tauri::State<'_, KeyboardStore>,
     settings: KeyboardSettings,
 ) -> Result<KeyboardSettings, String> {
+    #[cfg(target_os = "linux")]
+    if settings.enabled
+        && !store.get().enabled
+        && let Some(why) = input::refused()
+    {
+        return Err(why);
+    }
     store.set(settings.clone())?;
     overlay::sync_hud(&app);
     store.sync(&app);
@@ -408,9 +418,9 @@ pub async fn keyboard_monitors() -> Vec<KeyboardMonitor> {
 /// The call, for a window that just opened, and whether the widgets run.
 #[tauri::command]
 pub fn keyboard_voice(store: tauri::State<'_, KeyboardStore>) -> voice::Voice {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     let widgets = voice::widgets_running();
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let widgets = false;
     voice::Voice {
         state: store.sinks.voice.load(Ordering::Relaxed),

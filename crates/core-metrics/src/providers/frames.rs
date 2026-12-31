@@ -18,6 +18,11 @@ const SECOND: i64 = 10_000_000;
 /// Events are delivered in batches about once a second; a process silent for
 /// longer than this has stopped drawing.
 const STALE: i64 = 3 * SECOND;
+const IDLE: &str = if cfg!(target_os = "linux") {
+    "Counts games that were started from GlassIsle while this is on"
+} else {
+    "The app in front isn't drawing frames"
+};
 
 /// Which API logged a frame. A DirectX frame is also seen by the kernel, so
 /// the sources are counted apart and the most specific one is used.
@@ -69,7 +74,7 @@ impl Frames {
 pub struct FrameCounter {
     session: Option<imp::Session>,
     /// Why the last start failed. Kept until disabled, so a refusal isn't
-    /// retried every second.
+    /// retried every second. On Linux that is only a look for a program.
     failure: Option<String>,
     last_pid: u32,
 }
@@ -79,9 +84,9 @@ impl FrameCounter {
         if !enabled {
             self.session = None;
             self.failure = None;
-        } else if self.session.is_none() && self.failure.is_none() {
+        } else if self.session.is_none() && (self.failure.is_none() || cfg!(target_os = "linux")) {
             match imp::Session::start() {
-                Ok(session) => self.session = Some(session),
+                Ok(session) => (self.session, self.failure) = (Some(session), None),
                 Err(reason) => self.failure = Some(reason),
             }
         }
@@ -113,7 +118,7 @@ impl FrameCounter {
         session
             .rate(self.last_pid)
             .map(Metric::available)
-            .unwrap_or_else(|| Metric::unavailable("The app in front isn't drawing frames"))
+            .unwrap_or_else(|| Metric::unavailable(IDLE))
     }
 }
 
@@ -409,12 +414,12 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "linux")))]
 mod imp {
     pub struct Session;
     impl Session {
         pub fn start() -> Result<Self, String> {
-            Err("Counting frames is only available on Windows".to_owned())
+            Err("Counting frames is not available on this system".to_owned())
         }
         pub fn rate(&self, _pid: u32) -> Option<f32> {
             None
@@ -425,6 +430,10 @@ mod imp {
         0
     }
 }
+
+#[cfg(target_os = "linux")]
+#[path = "frames_linux.rs"]
+mod imp;
 
 #[cfg(test)]
 mod tests {

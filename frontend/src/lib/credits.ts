@@ -50,6 +50,13 @@ export const CREDITS: Credit[] = [
     license: 'MIT',
   },
   {
+    project: 'AccessKit',
+    by: 'AccessKit contributors',
+    url: 'https://github.com/AccessKit/accesskit',
+    note: 'On Linux the bar tells screen readers what is on it through AccessKit. Thank you to all who make it.',
+    license: 'MIT or Apache-2.0',
+  },
+  {
     project: 'NvAPIWrapper',
     by: 'falahati',
     url: 'https://github.com/falahati/NvAPIWrapper',

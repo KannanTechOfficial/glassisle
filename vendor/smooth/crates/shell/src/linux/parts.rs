@@ -295,6 +295,15 @@ pub mod notes {
         Leave,
     }
 
+    pub fn pace(s: smooth_core::config::NoteSpeed) -> f32 {
+        use smooth_core::config::NoteSpeed;
+        match s {
+            NoteSpeed::Fast => 0.8,
+            NoteSpeed::Smooth => 1.0,
+            NoteSpeed::Slow => 1.5,
+        }
+    }
+
     /// More than that wait in the list of the home panel only. The oldest go first.
     const MOST: usize = 5;
 
@@ -537,7 +546,10 @@ pub mod icons {
         for (start, max) in [(BIG, super::jobs::BIG), (crate::views::steam::COVER, 280), ("wall:", 280), (FACE, 128), ("preview:", 256), (crate::views::desk::PICTURE, 1280)] {
             if let Some(p) = key.strip_prefix(start) {
                 // Of what is no picture, the icon.
-                return image::load(p, max).ok().or_else(|| (start == "preview:").then(|| apps::icon(p, 128)).flatten());
+                return image::load(p, max)
+                    .ok()
+                    .or_else(|| [BIG, "preview:"].contains(&start).then(|| image::glimpse(p, max)).flatten())
+                    .or_else(|| (start == "preview:").then(|| apps::icon(p, 128)).flatten());
             }
         }
         if key.starts_with("tray:") || key.is_empty() {

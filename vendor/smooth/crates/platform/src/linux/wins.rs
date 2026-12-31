@@ -53,3 +53,33 @@ pub enum Change {
 pub fn is_shell(pid: u32) -> bool {
     pid == 0 || std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|n| n.trim() == "plasmashell")
 }
+
+/// Let KWin give a window a size, in the middle above the bar, or all the room there is. Its own way for that is a small script.
+pub fn sized(uuid: &str, size: Option<(i32, i32)>) {
+    let good = |c: char| c.is_ascii_hexdigit() || "-{}".contains(c);
+    if !uuid.chars().all(good) {
+        return;
+    }
+    let (w, h) = size.unwrap_or((0, 0));
+    let id = uuid.trim_matches(['{', '}']);
+    let script = format!(
+        "for (const w of workspace.windowList()) {{ if (!String(w.internalId).includes('{id}')) continue; const a = workspace.clientArea(KWin.MaximizeArea, w); const full = {full}; if (full) {{ w.setMaximize(true, true); continue; }} w.setMaximize(false, false); const g = 12, W = Math.min({w}, a.width - 2 * g), H = Math.min({h}, a.height - 2 * g); w.frameGeometry = {{ x: Math.round(a.x + (a.width - W) / 2), y: Math.round(a.y + a.height - H - g), width: W, height: H }}; }}",
+        full = size.is_none()
+    );
+    std::thread::spawn(move || {
+        let run = || -> Option<()> {
+            const TO: &str = "org.kde.KWin";
+            const NAME: &str = "glassisle-size";
+            let file = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("glassisle-size.js");
+            std::fs::write(&file, script).ok()?;
+            let c = zbus::blocking::Connection::session().ok()?;
+            let n: i32 = c.call_method(Some(TO), "/Scripting", Some("org.kde.kwin.Scripting"), "loadScript", &(file.to_str()?, NAME)).ok()?.body().deserialize().ok()?;
+            let ran = c.call_method(Some(TO), format!("/Scripting/Script{n}"), Some("org.kde.kwin.Script"), "run", &());
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let _ = c.call_method(Some(TO), "/Scripting", Some("org.kde.kwin.Scripting"), "unloadScript", &NAME);
+            let _ = std::fs::remove_file(file);
+            ran.ok().map(drop)
+        };
+        run();
+    });
+}

@@ -49,7 +49,11 @@ const PAD: f32 = 12.0;
 /// Linux: everything that can be clicked in an open one is larger.
 const BIG: bool = cfg!(not(windows));
 const fn big(small: f32, large: f32) -> f32 {
-    if BIG { large } else { small }
+    if BIG {
+        large
+    } else {
+        small
+    }
 }
 const HEAD: f32 = big(24.0, 32.0);
 const WIDE: f32 = big(560.0, 592.0);
@@ -702,7 +706,11 @@ pub fn size(st: &State, sh: &Shared, f: &Face) -> (f32, f32) {
             // The picture of a message is larger than the others, and the text must not pay for that.
             Some(a) => item(st, &c, a, true).map_or((120.0, HIGH), |i| {
                 let w = pill_width(sh, &[i], true).ceil();
-                if a == Activity::Messages { (w + BIGGER - PIC, 46.0) } else { (w, HIGH) }
+                if a == Activity::Messages {
+                    (w + BIGGER - PIC, 46.0)
+                } else {
+                    (w, HIGH)
+                }
             }),
             None => (120.0, HIGH),
         },

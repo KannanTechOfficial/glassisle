@@ -10,12 +10,16 @@
 //! never takes the focus. `overlay::sync_hud` says what goes where.
 
 #[cfg(target_os = "linux")]
+mod board;
+#[cfg(target_os = "linux")]
 mod layer;
 mod layout;
 #[cfg(windows)]
 mod paint;
 mod picture;
+mod presses;
 mod readout;
+mod shapes;
 #[cfg(windows)]
 mod window;
 

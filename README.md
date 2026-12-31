@@ -40,8 +40,7 @@
 
 It is one source for both. What is different on Linux, and why, is in [docs/linux.md](docs/linux.md).
 
-**Not on Linux yet:** previews of PDF and video files, calls and the mute state of Discord, a wallpaper for each screen, the island
-at another edge than the top. The keys on the screen and the FPS counter are only on Windows.
+**Only on Windows:** glass behind the windows of other programs, and live captions. The FPS counter needs MangoHud on Linux.
 
 <table>
   <tr>
@@ -60,7 +59,7 @@ This list is written for Windows, where all of it is there. On Linux the same pa
 systemd, fwupd, UDisks and KWin.
 
 One window replaces a cleaner, a debloat script, a disk analyzer, Task Manager
-and a driver updater. It has three sections, switched at the top of the sidebar:
+and a driver updater. It has four sections, switched at the top of the sidebar:
 
 **Utility** looks after the PC day to day.
 
@@ -96,6 +95,14 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   microphone in a call. Off until you switch it on; no hooks, nothing is logged. [How it works](docs/keyboard-overlay.md).
 - **Disk health**: SMART read straight from each drive, with a health
   percentage for SSDs, temperature, power-on hours and bad sectors.
+
+**System** has the settings of the computer itself, so that you need not open those of Windows or Plasma: Bluetooth with pairing,
+Wi-Fi, cable, VPN and proxy, sound for each program, screens, night light, power, mouse, keyboard, looks, how windows behave,
+accessibility, lock screen, time, printers, users, firewall and the name of the PC. A change of a screen goes back by itself if you
+do not keep it. Which programs open what is there on Linux only: Windows lets no program change that.
+
+It also has a hotspot, drives, updates, app permissions, containers and, on Linux, restore points. **Automations** put all of it
+together: when the charger is pulled out, a Wi-Fi is joined, a program starts or it is 22:00, GlassIsle does what you chose.
 
 **Driver Updater** keeps hardware working.
 

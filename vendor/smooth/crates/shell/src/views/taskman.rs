@@ -713,7 +713,16 @@ fn items(st: &State) -> Vec<Item> {
     }
 }
 fn icon(exe: &str) -> IconRef {
-    if exe.contains('\\') {
+    // Utility: on Linux the icon belongs to the app, not to the file.
+    #[cfg(not(windows))]
+    if let Some((id, _)) = exe.rsplit('/').next().filter(|n| !n.is_empty()).and_then(smooth_platform::apps::owner) {
+        return IconRef::App(id);
+    }
+    #[cfg(not(windows))]
+    if exe.contains('/') {
+        return IconRef::Glyph(g::WINDOW);
+    }
+    if exe.contains(std::path::MAIN_SEPARATOR) {
         IconRef::App(exe.into())
     } else {
         IconRef::Glyph(g::WINDOW)

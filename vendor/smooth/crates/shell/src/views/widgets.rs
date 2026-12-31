@@ -629,6 +629,10 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
             }
         }
         ui.picture(&IconRef::App(id.clone()), shot.center(40.0, 40.0));
+        if cfg!(not(windows)) {
+            // GlassIsle: over it goes the last picture of the window, if there is one.
+            ui.out.thumbs.push((w.hwnd, shot));
+        }
     }
 }
 
@@ -738,7 +742,13 @@ fn find(ui: &mut Ui, mut a: Rect) {
     if start::searching(st) {
         let foot = a.cut_bottom(20.0);
         a.cut_bottom(12.0);
-        start::keys(ui, foot, &[("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("Esc", tr("Close"))]);
+        let all = [("Enter", tr("Open")), ("Esc", tr("Close")), ("Ctrl + Enter", tr("As administrator"))];
+        // Utility: nothing is started as administrator on Linux.
+        if cfg!(windows) {
+            start::keys(ui, foot, &[all[0], all[2], all[1]]);
+        } else {
+            start::keys(ui, foot, &all[..2]);
+        }
         if st.results.is_empty() {
             return ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         }

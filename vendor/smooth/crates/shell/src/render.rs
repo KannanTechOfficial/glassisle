@@ -1256,7 +1256,11 @@ pub fn list(p: &mut Painter, st: &State, ctx: Ctx, w: &What, live: bool) -> Vec<
     if let Some(c) = o.caret {
         p.fill(c, 0.8, st.pal.accent);
     }
-    if live { o.spots } else { vec![] }
+    if live {
+        o.spots
+    } else {
+        vec![]
+    }
 }
 /// What of that can be clicked while the list has gone `to` far up in its place `r`.
 pub fn seen(out: &mut Out, inside: &[Spot], r: Rect, to: f32) {

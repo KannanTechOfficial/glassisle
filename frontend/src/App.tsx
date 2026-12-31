@@ -9,7 +9,7 @@ import { ChangeReview } from './components/changes/ChangeReview';
 import { ComingSoon } from './components/app-shell/ComingSoon';
 import { DriverPreviewNotice } from './components/drivers/DriverPreviewNotice';
 import { PageFallback } from './components/app-shell/PageFallback';
-import { GROUP_LABEL, routeFor } from './components/app-shell/routes';
+import { GROUP_LABEL, ROUTES, routeFor } from './components/app-shell/routes';
 import { WallpaperLayer } from './components/app-shell/WallpaperLayer';
 import { UpdatePrompt } from './components/updater/UpdatePrompt';
 import { WidgetsAreOn } from './components/widgets/WidgetsAreOn';
@@ -19,7 +19,7 @@ import { useAppearance, usePreviewSettings } from './lib/appearance';
 import { invoke, sampleDriverData, usingMockBridge } from './lib/bridge';
 import { messageOf } from './lib/errors';
 import { page, reducedMotionFor } from './lib/motion';
-import { SNAPSHOT_EVENT, WATCHED_EVENT, onBackendEvent } from './lib/events';
+import { SNAPSHOT_EVENT, WANTED_EVENT, WATCHED_EVENT, onBackendEvent } from './lib/events';
 import { useLetGo } from './lib/letGo';
 import { useMetricsStore } from './stores/metricsStore';
 import { useSettingsStore } from './stores/settingsStore';
@@ -142,6 +142,22 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [setSearchOpen]);
+
+  // A page the bar asks for: as this window opens, and while it is open.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    const open = () => void invoke<string | null>('control_wanted').then((wanted) => {
+      const page = ROUTES.find((route) => route.id === wanted);
+      if (page && !gone) useUiStore.getState().navigate(page.id);
+    }).catch(() => {});
+    void onBackendEvent(WANTED_EVENT, open).then((stop) => (gone ? stop() : (unlisten = stop)));
+    open();
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
+  }, []);
 
   // Live metrics arrive as backend events; keep the ring buffers updated.
   useEffect(() => {

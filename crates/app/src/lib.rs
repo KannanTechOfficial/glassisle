@@ -218,6 +218,7 @@ pub fn run() {
             {
                 return;
             }
+            ipc::control::want(app, &argv);
             // A second launch (e.g. from the Start menu) brings back the
             // running copy, even when it is hidden in the tray.
             tray::show_main_window(app);
@@ -327,6 +328,12 @@ pub fn run() {
             app.manage(AppState {
                 telemetry: Mutex::new(Some(telemetry::Telemetry::start(handle, db_path))),
             });
+            let teller = app.handle().clone();
+            core_control::start(&data, move |title, text| {
+                if let Err(error) = toast::show(&teller, title, text) {
+                    tracing::warn!(%error, "an automation could not be told");
+                }
+            });
             tray::rest_soon(app.handle());
             tracing::info!(version = env!("CARGO_PKG_VERSION"), "application started");
             Ok(())
@@ -423,6 +430,7 @@ pub fn run() {
             ipc::debloat::debloat_status,
             ipc::debloat::debloat_presets,
             ipc::debloat::create_restore_point,
+            ipc::debloat::restore_point_possible,
             ipc::debloat::debloat_plan,
             ipc::debloat::debloat_apply,
             ipc::debloat::debloat_revert,
@@ -465,6 +473,9 @@ pub fn run() {
             ipc::system::visual_effects_mode,
             ipc::system::visual_effects_restore,
             ipc::system::visual_effect_set,
+            ipc::control::control_page,
+            ipc::control::control_act,
+            ipc::control::control_wanted,
             ipc::system::power_plans_list,
             ipc::system::power_plan_set,
             ipc::system::power_plan_pin,

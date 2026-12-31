@@ -15,6 +15,9 @@ Changes to Smooth 0.6.0 for GlassIsle (until 1.6.2: Windows All-in-One Utility)
   --restore-kde gives it back.
 - Three surfaces: look.surface is pure (white, or black), wallpaper (washed in its colour) or glass. An island that keeps the computer
   awake: "Stay awake" (core config.rs, state.rs, views/bar.rs, views/settings.rs).
+- For both: addresses of the system settings open pages of the utility window (shell controls.rs, acts.rs; platform util.rs `utility`,
+  linux/apps.rs `control`). Where that is not there, or Windows has more, they open the settings of Windows as before.
+- Bars on several screens share what belongs to the user (shell linux/twin.rs, platform linux/notify.rs).
 - The parts for Windows are only built there (compose lib.rs, platform lib.rs, shell build.rs, all three Cargo.toml; render.rs,
   notch_picture.rs and the set-up of tests in search.rs, views/start.rs, views/switcher.rs).
 - For both: a disk says itself what it is called and where it is (platform stats.rs `short` and `root`; views/bar.rs,
@@ -345,3 +348,15 @@ Changes to Smooth 0.6.0 for GlassIsle (until 1.6.2: Windows All-in-One Utility)
   startup.rs, wallpaper.rs).
 - Linux: databases of other programs are read through libsqlite3, and downloads of Chrome and those made from it have a percent
   (platform/linux/sqlite.rs, downloads.rs).
+- Linux: the island goes to the edge it is dragged to and takes files (linux/top.rs, window.rs, carry.rs), and screen readers get it
+  and the cards (linux/reader.rs, cards.rs).
+- Linux: previews of PDF files and videos (platform/linux/image.rs, linux/parts.rs), the mute state of a voice program from its tray
+  icon (platform/linux/voice.rs, linux/tools.rs), a wallpaper and a brightness for each screen (platform/linux/wallpaper.rs,
+  displays.rs, power.rs, linux/app.rs).
+- Linux: shortcuts can be switched off, Win+S, and the welcome of the first run (platform/linux/keys.rs, linux/point.rs, kde.rs,
+  app.rs). What only Windows has is not offered (search.rs, views/settings.rs, views/start.rs).
+- Linux: a window is remembered while it is in front, so that it has a picture when it is put away (linux/point.rs, app.rs), pages
+  of PDF files and videos in the clipboard list (views/clips.rs), and the number of the call in a file for the window with the
+  tools (linux/tools.rs).
+- Linux: games are started through MangoHud while the window with the tools counts their frames, and the process in front is in a
+  file for it (platform/linux/frames.rs, apps.rs, linux/app.rs).

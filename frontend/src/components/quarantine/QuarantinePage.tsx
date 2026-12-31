@@ -1,5 +1,6 @@
 import { ArchiveRestore, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { nameOf } from '../../lib/paths';
 import { invoke } from '../../lib/bridge';
 import { messageOf } from '../../lib/errors';
 import { formatBytes } from '../../lib/format';
@@ -15,10 +16,6 @@ import { VirtualList } from '../ui/VirtualList';
 
 const RETENTION_DAYS = 30;
 const DAY_MS = 86_400_000;
-
-function nameOf(path: string): string {
-  return path.split('\\').pop() ?? path;
-}
 
 /**
  * Everything the cleaner removed, restorable to its original place until it

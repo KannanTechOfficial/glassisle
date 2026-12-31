@@ -252,7 +252,7 @@ fn install_blocking(
             core_model::APP_NAME
         )) {
             let error = format!(
-                "Nothing was installed: Windows didn't create the restore point ({error}). Switch it off in the question to go on without one."
+                "Nothing was installed: the restore point was not created ({error}). Switch it off in the question to go on without one."
             );
             audit(app, "drivers.install", false, error.clone());
             job.finish(false, error.clone(), None);

@@ -69,12 +69,32 @@ pub fn source() -> Source {
 
 #[cfg(not(windows))]
 pub fn source() -> Source {
-    source_for(false, false, false)
+    let folder = std::env::var_os("XDG_CONFIG_HOME").map_or_else(
+        || std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"),
+        std::path::PathBuf::from,
+    );
+    let text = std::fs::read_to_string(folder.join("kscreenlockerrc")).unwrap_or_default();
+    source_for(false, false, changes(&text))
+}
+
+/// Does Plasma bring another picture by itself: a slideshow, or one each day?
+#[cfg(not(windows))]
+fn changes(text: &str) -> bool {
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix("WallpaperPlugin="))
+        .any(|plugin| matches!(plugin.trim(), "org.kde.slideshow" | "org.kde.potd"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_slideshow_of_plasma_is_seen() {
+        assert!(changes("[Greeter]\nWallpaperPlugin=org.kde.slideshow\n"));
+        assert!(!changes("[Greeter]\nWallpaperPlugin=org.kde.image\n") && !changes(""));
+    }
 
     #[test]
     fn whoever_has_the_last_word_is_named() {

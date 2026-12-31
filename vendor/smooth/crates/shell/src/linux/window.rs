@@ -2,7 +2,6 @@
 //! windows and beside panels. It is as high as what is open needs.
 use crate::app::{App, Msg, Part, Post};
 use crate::windows::{Order, Windows};
-use sctk::reexports::protocols::ext::background_effect::v1::client::{ext_background_effect_manager_v1::Capability as Effect, ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1};
 use sctk::background_effect::{BackgroundEffectHandler, BackgroundEffectState};
 use sctk::compositor::{CompositorHandler, CompositorState, FrameCallbackData, Region};
 use sctk::output::{OutputHandler, OutputState};
@@ -12,11 +11,12 @@ use sctk::reexports::calloop_wayland_source::WaylandSource;
 use sctk::reexports::client::globals::registry_queue_init;
 use sctk::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch};
 use sctk::reexports::client::{Connection, Dispatch, QueueHandle};
+use sctk::reexports::protocols::ext::background_effect::v1::client::{ext_background_effect_manager_v1::Capability as Effect, ext_background_effect_surface_v1::ExtBackgroundEffectSurfaceV1};
 use sctk::reexports::protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::{self, ExtIdleNotificationV1};
 use sctk::reexports::protocols::ext::idle_notify::v1::client::ext_idle_notifier_v1::ExtIdleNotifierV1;
+use sctk::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
 use sctk::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
 use sctk::reexports::protocols::wp::text_input::zv3::client::zwp_text_input_v3::{self, ContentHint, ContentPurpose, ZwpTextInputV3};
-use sctk::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
 use sctk::registry::{ProvidesRegistryState, RegistryState};
 use sctk::seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers};
 use sctk::seat::pointer::cursor_shape::CursorShapeManager;
@@ -40,6 +40,8 @@ struct Top {
     at: (i32, i32, i32, i32),
     waiting: bool,
     ready: bool,
+    /// In front of what fills the screen.
+    over: bool,
 }
 
 /// The window of the cards on the wallpaper.
@@ -425,15 +427,31 @@ impl Bar {
     fn screens(&self) -> Vec<(String, String, wl_output::WlOutput)> {
         let mut all: Vec<_> = self.outputs.outputs().filter_map(|o| Some((self.outputs.info(&o)?, o))).filter(|(i, _)| i.logical_size.is_some()).collect();
         all.sort_by_key(|(i, _)| (i.name.as_ref() != Some(&self.main), i.logical_position));
-        let called = |i: &sctk::output::OutputInfo, name: &str| if ["eDP", "LVDS", "DSI"].iter().any(|p| name.starts_with(p)) || i.model.is_empty() { name.to_string() } else { format!("{} ({name})", i.model) };
-        all.into_iter().filter_map(|(i, o)| { let n = i.name.clone()?; let c = called(&i, &n); Some((n, c, o)) }).collect()
+        let called = |i: &sctk::output::OutputInfo, name: &str| {
+            if ["eDP", "LVDS", "DSI"].iter().any(|p| name.starts_with(p)) || i.model.is_empty() {
+                name.to_string()
+            } else {
+                format!("{} ({name})", i.model)
+            }
+        };
+        all.into_iter()
+            .filter_map(|(i, o)| {
+                let n = i.name.clone()?;
+                let c = called(&i, &n);
+                Some((n, c, o))
+            })
+            .collect()
     }
     /// The screens that are to have a bar.
     fn wanted(&self) -> Vec<String> {
         let here: Vec<String> = self.screens().into_iter().map(|s| s.0).collect();
         let off = self.app.st.cfg.bar.off_here(&here);
         let on: Vec<String> = here.iter().filter(|k| !off.contains(k)).cloned().collect();
-        if on.is_empty() { here.into_iter().take(1).collect() } else { on }
+        if on.is_empty() {
+            here.into_iter().take(1).collect()
+        } else {
+            on
+        }
     }
     /// Which screen is its own, before there is a window.
     fn choose(&mut self) {
@@ -445,6 +463,9 @@ impl Bar {
             self.own = self.wanted().into_iter().next().unwrap_or_default();
         }
         self.on = self.screens().into_iter().find(|s| s.0 == self.own).map(|s| s.2);
+        if let Some(n) = (self.screens().len() > 1).then(|| smooth_platform::displays::number(&self.own)).flatten() {
+            smooth_platform::wallpaper::SCREEN.store(n, std::sync::atomic::Ordering::Relaxed);
+        }
         self.placed();
     }
     /// The screens are others, or elsewhere.
@@ -453,10 +474,16 @@ impl Bar {
         if let Some(n) = self.on.as_ref().and_then(|o| self.outputs.info(o)?.name) {
             self.own = n;
         }
+        self.app.own.clone_from(&self.own);
         if self.main.is_empty() {
             self.main = self.own.clone();
         }
-        let at = self.on.as_ref().and_then(|o| { let i = self.outputs.info(o)?; Some((i.logical_position?, i.logical_size?)) });
+        self.app.model = self.on.as_ref().and_then(|o| self.outputs.info(o)).map(|i| i.model).unwrap_or_default();
+        self.app.cabled = !self.own.is_empty() && !["eDP", "LVDS", "DSI"].iter().any(|k| self.own.starts_with(k));
+        let at = self.on.as_ref().and_then(|o| {
+            let i = self.outputs.info(o)?;
+            Some((i.logical_position?, i.logical_size?))
+        });
         self.windows.screen = match at {
             Some(((x, y), (w, h))) if all.len() > 1 => rect(x as f32, y as f32, w as f32, h as f32),
             _ => rect(0.0, 0.0, 0.0, 0.0),
@@ -607,7 +634,11 @@ impl Bar {
                 if new {
                     i.to.enable();
                     // Passwords are not to be learnt.
-                    let (hint, kind) = if f == crate::state::Field::WifiPassword { (ContentHint::SensitiveData | ContentHint::HiddenText, ContentPurpose::Password) } else { (ContentHint::None, ContentPurpose::Normal) };
+                    let (hint, kind) = if f == crate::state::Field::WifiPassword {
+                        (ContentHint::SensitiveData | ContentHint::HiddenText, ContentPurpose::Password)
+                    } else {
+                        (ContentHint::None, ContentPurpose::Normal)
+                    };
                     i.to.set_content_type(hint, kind);
                 }
                 i.to.set_cursor_rectangle(r.0, r.1, r.2, r.3);
@@ -746,22 +777,36 @@ impl Bar {
         self.app.top_refresh(Instant::now());
         let k = self.app.dense;
         let Some((b, _)) = self.app.top_berth() else {
+            self.app.top_let_go();
             self.top = None;
             return;
         };
         let unit = |v: i32| (v as f32 / k).round() as i32;
-        let at = (unit(b.at.0), unit(b.at.1), unit(b.at.2), unit(b.at.3));
+        let off = self.app.top_off();
+        let at = (unit(b.at.0 + off.0), unit(b.at.1 + off.1), unit(b.at.2), unit(b.at.3));
         let t = self.top.get_or_insert_with(|| {
             let layer = self.shell.create_layer_surface(qh, self.compositor.create_surface(qh), Layer::Top, Some("glassisle-top"), self.on.as_ref());
             layer.set_anchor(Anchor::TOP | Anchor::LEFT);
             // Where it is said to be, whatever else is at that edge.
             layer.set_exclusive_zone(-1);
-            Top { layer, at: (0, 0, 0, 0), waiting: false, ready: false }
+            Top { layer, at: (0, 0, 0, 0), waiting: false, ready: false, over: false }
         });
-        if t.at != at {
+        let over = self.app.top_over();
+        if t.over != over {
+            t.over = over;
+            t.layer.set_layer(if over { Layer::Overlay } else { Layer::Top });
+            t.layer.commit();
+        }
+        // While it is dragged, one step for each picture of the screen.
+        if t.at != at && !(t.waiting && off != (0, 0)) {
             t.at = at;
             t.layer.set_size(at.2 as u32, at.3 as u32);
             t.layer.set_margin(at.1, 0, 0, at.0);
+            if t.ready && off != (0, 0) {
+                let s = t.layer.wl_surface();
+                s.frame(qh, FrameCallbackData(s.clone()));
+                t.waiting = true;
+            }
             t.layer.commit();
         }
         if t.ready && !t.waiting && self.app.top.dirty {
@@ -790,6 +835,9 @@ impl Bar {
         if self.app.top_moves(now) {
             // The next picture is another one in any case.
             self.app.top.dirty = true;
+        } else {
+            let app = &self.app;
+            self.reader.update_if_active(|| crate::reader::tree(app));
         }
         if buffer.attach_to(&surface).is_ok() {
             t.layer.commit();
@@ -962,7 +1010,7 @@ impl Bar {
     pub fn is_desk(&self, s: &wl_surface::WlSurface) -> bool {
         self.desk.as_ref().is_some_and(|d| d.layer.wl_surface() == s)
     }
-    fn is_top(&self, s: &wl_surface::WlSurface) -> bool {
+    pub fn is_top(&self, s: &wl_surface::WlSurface) -> bool {
         self.top.as_ref().is_some_and(|t| t.layer.wl_surface() == s)
     }
 }
@@ -979,6 +1027,7 @@ impl CompositorHandler for Bar {
     fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, s: &wl_surface::WlSurface, _: u32) {
         if let Some(t) = self.top.as_mut().filter(|t| t.layer.wl_surface() == s) {
             t.waiting = false;
+            self.app.top_came();
             return self.top_wants(qh);
         }
         if let Some(d) = self.desk.as_mut().filter(|d| d.layer.wl_surface() == s) {
@@ -1073,6 +1122,7 @@ impl LayerShellHandler for Bar {
         self.app.height = tall / self.app.factor();
         self.ready = true;
         self.waiting = false;
+        self.app.greets();
         self.draw(qh);
     }
 }
@@ -1090,6 +1140,7 @@ impl PointerHandler for Bar {
             match e.kind {
                 PointerEventKind::Enter { serial } => {
                     self.serial = serial;
+                    self.app.top_let_go();
                     self.app.top_moved(at);
                 }
                 PointerEventKind::Leave { .. } => self.app.top_moved(None),
@@ -1441,7 +1492,12 @@ impl Dispatch<ZwpTextInputV3, ()> for Bar {
                 i.to.disable();
                 i.to.commit();
             }
-            Event::PreeditString { text, cursor_begin, .. } => i.pre = text.filter(|t| !t.is_empty()).map(|t| { let n = usize::try_from(cursor_begin).unwrap_or(t.len()); (t, n) }),
+            Event::PreeditString { text, cursor_begin, .. } => {
+                i.pre = text.filter(|t| !t.is_empty()).map(|t| {
+                    let n = usize::try_from(cursor_begin).unwrap_or(t.len());
+                    (t, n)
+                })
+            }
             Event::CommitString { text } => i.done = text,
             Event::DeleteSurroundingText { before_length, after_length } => i.gone = (before_length as usize, after_length as usize),
             Event::Done { .. } => {

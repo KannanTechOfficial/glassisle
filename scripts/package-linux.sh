@@ -64,7 +64,7 @@ Section: utils
 Priority: optional
 Homepage: https://github.com/KannanTechOfficial/glassisle
 Depends: libc6 (>= 2.39), libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libsoup-3.0-0, libdbus-1-3, libxkbcommon0, libayatana-appindicator3-1, libsqlite3-0, pulseaudio-utils, network-manager, kde-spectacle | spectacle, kscreen, pciutils
-Recommends: plasma-desktop (>= 4:6), playerctl, fwupd, udisks2, power-profiles-daemon
+Recommends: plasma-desktop (>= 4:6), playerctl, fwupd, udisks2, power-profiles-daemon, mangohud
 Description: Dock, top bar, island and system tools for KDE Plasma 6
  A dock, a top bar and an island of glass in place of the panels of Plasma,
  with Start, quick settings, notifications, a clipboard list and previews of

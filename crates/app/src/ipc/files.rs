@@ -405,6 +405,52 @@ pub struct KnownFolder {
     pub path: String,
 }
 
+/// Where the desktop keeps that kind of file; in other languages these
+/// folders have other names. The file is `~/.config/user-dirs.dirs`.
+#[cfg(not(windows))]
+fn own_folder(id: &str) -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let text = std::fs::read_to_string(config.join("user-dirs.dirs")).ok()?;
+    folder_in(&text, id, &home)
+}
+#[cfg(windows)]
+fn own_folder(_: &str) -> Option<PathBuf> {
+    None
+}
+#[cfg(not(windows))]
+fn folder_in(text: &str, id: &str, home: &std::path::Path) -> Option<PathBuf> {
+    let key = match id {
+        "downloads" => "XDG_DOWNLOAD_DIR=",
+        "desktop" => "XDG_DESKTOP_DIR=",
+        "documents" => "XDG_DOCUMENTS_DIR=",
+        "videos" => "XDG_VIDEOS_DIR=",
+        "pictures" => "XDG_PICTURES_DIR=",
+        _ => return None,
+    };
+    let said = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(key))?
+        .trim_matches('"');
+    match said.strip_prefix("$HOME") {
+        Some(rest) => Some(home.join(rest.trim_start_matches('/'))),
+        None => Some(PathBuf::from(said)).filter(|path| path.is_absolute()),
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn folders_have_the_names_of_the_desktop() {
+    let text = "# made by xdg-user-dirs\nXDG_DOWNLOAD_DIR=\"$HOME/Descargas\"\nXDG_VIDEOS_DIR=\"/data/films\"\n";
+    let find = |id| folder_in(text, id, std::path::Path::new("/home/a"));
+    assert_eq!(find("downloads"), Some(PathBuf::from("/home/a/Descargas")));
+    assert_eq!(find("videos"), Some(PathBuf::from("/data/films")));
+    assert_eq!(find("pictures"), None);
+}
+
 #[tauri::command]
 pub fn known_folders() -> Vec<KnownFolder> {
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
@@ -423,8 +469,8 @@ pub fn known_folders() -> Vec<KnownFolder> {
         ("videos", "Videos", "Videos"),
         ("pictures", "Pictures", "Pictures"),
     ] {
-        let path = home.join(name);
-        if path.is_dir() {
+        let path = own_folder(id).unwrap_or_else(|| home.join(name));
+        if path.is_dir() && path != home {
             folders.push(KnownFolder {
                 id,
                 label,

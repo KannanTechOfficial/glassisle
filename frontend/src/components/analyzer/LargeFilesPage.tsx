@@ -1,5 +1,6 @@
 import { CheckSquare, Copy, File as FileIcon, FolderSearch, Search, Square, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { nameOf, parentOf } from '../../lib/paths';
 import { invoke } from '../../lib/bridge';
 import { messageOf, wasCancelled } from '../../lib/errors';
 import { onBackendEvent } from '../../lib/events';
@@ -23,15 +24,6 @@ import { useFileMenu } from './useFileMenu';
 
 type Mode = 'large' | 'duplicates';
 const MB = 1024 * 1024;
-
-function nameOf(path: string): string {
-  return path.split('\\').pop() ?? path;
-}
-
-function folderOf(path: string): string {
-  const index = path.lastIndexOf('\\');
-  return index > 0 ? path.slice(0, index) : path;
-}
 
 /** One line of the duplicates list: the head of a group, or one of its copies. */
 type Line = { group: DuplicateGroup; file?: DuplicateFile; index: number; last: boolean };
@@ -308,7 +300,7 @@ export function LargeFilesPage() {
                       <input type="checkbox" checked={marked.has(file.path)} onChange={() => toggle(file.path)} aria-label={`Recycle ${file.path}`} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium text-text">{nameOf(file.path)}</span>
-                        <span className="selectable block truncate text-[11px] text-faint">{folderOf(file.path)}</span>
+                        <span className="selectable block truncate text-[11px] text-faint">{parentOf(file.path)}</span>
                       </span>
                       {index === 0 && <span className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold text-good" style={{ background: 'rgb(var(--good-rgb) / 0.12)' }}>Oldest</span>}
                       {file.modifiedMs && <span className="text-[11px] text-muted">{formatRelative(file.modifiedMs)}</span>}
@@ -362,7 +354,7 @@ export function LargeFilesPage() {
                     <span className="h-7 w-1 rounded-full" style={{ background: CATEGORY_COLOR[file.category] }} aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-text">{file.name}</span>
-                      <span className="selectable block truncate text-[11px] text-faint">{folderOf(file.path)}</span>
+                      <span className="selectable block truncate text-[11px] text-faint">{parentOf(file.path)}</span>
                     </span>
                     <span className="text-[11px] text-muted">{CATEGORY_LABEL[file.category]}</span>
                     <span className="tabular w-20 text-right font-semibold text-text">{formatBytes(file.sizeBytes)}</span>

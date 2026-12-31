@@ -167,7 +167,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(tr(name), smooth_core::NAME, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
-    for (name, url, glyph) in PAGES {
+    // Utility: what Plasma has no page for is not found.
+    for (name, url, glyph) in PAGES.iter().filter(|p| cfg!(windows) || !matches!(p.0, "Windows Security" | "Taskbar")) {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
             v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
         }

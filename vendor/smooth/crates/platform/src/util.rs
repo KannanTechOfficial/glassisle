@@ -338,6 +338,15 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
     unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }
 }
 
+/// Utility: open a page of the app these widgets belong to. `false`: it is not where they are.
+pub fn utility(page: &str) -> bool {
+    const PROGRAM: &str = "windows-all-in-one-utility.exe";
+    let Ok(me) = std::env::current_exe() else { return false };
+    // Beside this program, or in one of the folders above it.
+    let Some(app) = me.ancestors().skip(1).take(3).map(|d| d.join(PROGRAM)).find(|p| p.is_file()) else { return false };
+    std::process::Command::new(app).args(["--page", page]).spawn().is_ok()
+}
+
 /// Open anything the shell can open: a path, a link, `ms-settings:` pages.
 pub fn open(target: &str) -> bool {
     run(target, "", false)
