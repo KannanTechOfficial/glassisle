@@ -1,12 +1,13 @@
 {
   "name": "windows-all-in-one-utility-frontend",
   "private": true,
-  "version": "1.6.2",
+  "version": "1.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:store": "tsc --noEmit && vite build --mode store",
+    "build:linux": "tsc --noEmit && vite build --mode linux",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

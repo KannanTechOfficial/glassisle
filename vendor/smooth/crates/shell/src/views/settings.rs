@@ -281,13 +281,22 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
-            l.section("Windows");
+            l.section(if cfg!(windows) { "Windows" } else { "Plasma" });
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
             l.section(tr("Glass"));
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+            #[cfg(not(windows))]
+            {
+                use smooth_core::config::Surface;
+                l.pick(
+                    tr("Surface"),
+                    tr("Pure is white in the light and black in the dark. Accents follow the wallpaper"),
+                    picks!(cfg.look.surface, look.surface; tr("Pure") => Surface::Pure, tr("Wallpaper") => Surface::Wallpaper, tr("Glass") => Surface::Glass),
+                );
+            }
             // Utility: on Windows 10 there is no live blur, so there it is not offered.
             if !smooth_platform::util::win11() {
                 let solid = cfg.look.glass == Glass::Solid;
@@ -312,7 +321,7 @@ fn rows(l: &mut List, p: Page) {
                     l.ui.slider(r, cfg.look.shadow_strength / 1.5, None, tr("Strength of the shadow"), Slide::Shadow);
                 }
             }
-            if smooth_platform::util::win11() {
+            if cfg!(windows) && smooth_platform::util::win11() {
                 l.toggle(tr("Glass for File Explorer"), tr("Its windows let a little of what is behind them through"), cfg.look.glass_apps.contains(&GlassApp::Explorer), |c| {
                     c.look.toggle_glass(GlassApp::Explorer)
                 });
@@ -397,6 +406,8 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
+            #[cfg(not(windows))]
+            l.toggle(tr("Dock and top bar"), tr("Only the apps stay at the lower edge, everything else goes to the upper one"), cfg.bar.split, |c| c.bar.split ^= true);
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("Keep the apps in the middle"), tr("The rest of the bar grows to the left and right of them"), cfg.bar.apps_in_middle, |c| c.bar.apps_in_middle ^= true);
             l.toggle(tr("Islands at the edges"), tr("The apps stay in the middle, the rest moves to the left and right edge"), cfg.bar.at_edges, |c| c.bar.at_edges ^= true);
@@ -508,6 +519,16 @@ fn rows(l: &mut List, p: Page) {
                 let color = l.ui.c.text;
                 l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
             }
+            #[cfg(not(windows))]
+            {
+                let one = |name: &str, label: &str| {
+                    let to = name.to_string();
+                    (label.to_string(), cfg.look.icons == name, Act::Set(Rc::new(move |c: &mut Config| c.look.icons = to.clone())))
+                };
+                let mut all = vec![one("GlassIsle", "GlassIsle"), one("", tr("System"))];
+                all.extend(["Papirus", "Tela-circle", "breeze"].iter().filter(|n| st.icon_themes.iter().any(|t| t == *n)).map(|n| one(n, n)));
+                l.choose(tr("Icons of the apps"), "", &all);
+            }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show badges on apps"), tr("Such as unread messages, or how far a copy is"), cfg.bar.badges, |c| c.bar.badges ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
@@ -594,6 +615,9 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            if cfg!(not(windows)) {
+                l.toggle(tr("Copy the path"), tr("Screenshot"), cfg.alerts.shot_path, |c| c.alerts.shot_path ^= true);
+            }
             l.section(tr("Notification island"));
             l.toggle(tr("Notification island"), tr("At the top of the screen instead of in the pill"), cfg.alerts.island, |c| c.alerts.island ^= true);
             if cfg.alerts.island {

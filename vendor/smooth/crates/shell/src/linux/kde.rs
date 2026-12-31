@@ -1,25 +1,23 @@
 //! Taking the place of the panels and the pop-ups of Plasma, and giving it back.
 //!
-//! Nothing of Plasma is deleted. Its panels are told that they belong to a screen that is not there, so they keep all of their
-//! settings and are not shown; its pop-ups are held back by its own "Do not disturb". What was set before is written down.
+//! Its panels are taken out of its layout, word for word, and kept beside a copy of the whole file. With them go its pop-ups, its
+//! tray and its clipboard list, which are parts of them; `smooth_platform::serve` does that for programs instead.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const LAYOUT: &str = "plasma-org.kde.plasma.desktop-appletsrc";
+/// What was taken out of it.
+const PANELS: &str = "panels";
 const NOTIFY: &str = "plasmanotifyrc";
 const PLASMA: &str = "plasma-plasmashell.service";
 const SERVICE: &str = "glassisle.service";
 const BACK: &str = "glassisle-back.service";
-/// No computer has that many.
-const NOWHERE: &str = "99";
 const QUIET: [(&str, &str, &str); 2] = [("DoNotDisturb", "Until", "2199,1,1,0,0,0"), ("Notifications", "CriticalInDndMode", "false")];
 
 /// How it was before.
 #[derive(Default, Serialize, Deserialize)]
 struct Before {
-    /// Which panel was on which screen.
-    panels: Vec<(String, String)>,
     /// What was set in `QUIET`, if anything was.
     quiet: Vec<Option<String>>,
 }
@@ -57,47 +55,65 @@ fn set(file: &str, groups: &[&str], key: &str, value: Option<&str>) -> Result<()
     run("kwriteconfig6", &args)
 }
 
-/// The panels, and on which screen each is.
-fn panels(layout: &str) -> Vec<(String, String)> {
-    let mut out = vec![];
-    let mut at: Option<(String, Option<String>, bool)> = None;
-    let mut end = |p: Option<(String, Option<String>, bool)>| {
-        if let Some((id, Some(screen), true)) = p {
-            out.push((id, screen));
-        }
-    };
+/// The layout without its panels, and everything that belongs to them.
+fn parted(layout: &str) -> (String, String) {
+    let number = |l: &str| Some(l.strip_prefix("[Containments][")?.split_once(']')?.0.to_string());
+    let (mut ids, mut at) = (vec![], None);
     for l in layout.lines().map(str::trim) {
         if l.starts_with('[') {
-            end(at.take());
-            let id = l.strip_prefix("[Containments][").and_then(|l| l.strip_suffix(']')).filter(|i| i.bytes().all(|b| b.is_ascii_digit()));
-            at = id.map(|i| (i.to_string(), None, false));
-        } else if let Some(p) = &mut at {
-            if let Some(s) = l.strip_prefix("lastScreen=") {
-                p.1 = Some(s.to_string());
-            }
-            p.2 |= l == "plugin=org.kde.panel";
+            at = number(l).filter(|n| l == format!("[Containments][{n}]"));
+        } else if let Some(n) = at.as_ref().filter(|_| l == "plugin=org.kde.panel") {
+            ids.push(n.clone());
         }
     }
-    end(at);
-    out
+    let (mut rest, mut panels, mut inside) = (String::new(), String::new(), false);
+    for l in layout.lines() {
+        if l.starts_with('[') {
+            inside = number(l).is_some_and(|n| ids.contains(&n));
+        }
+        let to = if inside { &mut panels } else { &mut rest };
+        to.push_str(l);
+        to.push('\n');
+    }
+    (rest, panels)
 }
 fn layout() -> Result<String, String> {
     std::fs::read_to_string(config(LAYOUT)).map_err(|e| format!("the panels of Plasma could not be read: {e}"))
 }
-
-/// Set the screens of panels while Plasma does not run: it writes down its own when it ends.
-fn place(all: &[(String, String)]) -> Result<(), String> {
+/// Change the layout while Plasma does not run: it writes down its own when it ends.
+fn change(how: impl FnOnce(String) -> Result<String, String>) -> Result<(), String> {
     run("systemctl", &["--user", "stop", PLASMA])?;
-    let done = all.iter().try_for_each(|(id, screen)| set(LAYOUT, &["Containments", id], "lastScreen", Some(screen)));
+    let done = layout().and_then(how).and_then(|t| smooth_core::store::write_atomic(&config(LAYOUT), t.as_bytes()).map_err(|e| e.to_string()));
     // Whatever happened, there has to be a desktop.
     run("systemctl", &["--user", "start", PLASMA])?;
     done
 }
+/// How many panels Plasma shows, once it answers.
+fn shown() -> Option<u32> {
+    (0..40).find_map(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let args = ["--user", "--timeout=3", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", "print(panels().length)"];
+        let o = Command::new("busctl").args(args).stderr(Stdio::null()).output().ok().filter(|o| o.status.success())?;
+        String::from_utf8_lossy(&o.stdout).trim().strip_prefix("s \"")?.strip_suffix('"')?.parse().ok()
+    })
+}
+fn panels_back() -> Result<(), String> {
+    let away = kept().join(PANELS);
+    let Ok(old) = std::fs::read_to_string(&away) else { return Ok(()) };
+    change(|now| {
+        // Those somebody has made meanwhile stay, but not in the place of the old ones.
+        let first = |t: &str| t.lines().find(|l| l.starts_with('[')).map(str::to_string);
+        if first(&old).is_some_and(|f| now.lines().any(|l| l == f)) {
+            return Err(format!("the panels are there already; the old ones stay in {}", away.display()));
+        }
+        Ok(format!("{}\n\n{old}", now.trim_end()))
+    })?;
+    std::fs::remove_file(&away).map_err(|e| e.to_string())
+}
 
 /// The bar takes the place of the panels, now and whenever somebody signs in.
 pub fn replace() -> Result<(), String> {
-    let text = layout()?;
-    let shown: Vec<(String, String)> = panels(&text).into_iter().filter(|p| p.1 != NOWHERE).collect();
+    let (_, panels) = parted(&layout()?);
     let state = kept().join("before.json");
     if !state.exists() {
         // Whole files too, for whoever wants to look at them.
@@ -107,34 +123,44 @@ pub fn replace() -> Result<(), String> {
             }
         }
         let quiet = std::fs::read_to_string(config(NOTIFY)).unwrap_or_default();
-        let before = Before { panels: shown.clone(), quiet: QUIET.iter().map(|q| smooth_platform::util::value(&quiet, q.0, q.1)).collect() };
+        let before = Before { quiet: QUIET.iter().map(|q| smooth_platform::util::value(&quiet, q.0, q.1)).collect() };
         write(&state, &serde_json::to_string_pretty(&before).map_err(|e| e.to_string())?)?;
     }
     // Where it stays when what it was built from is gone.
-    let program = home(".local/bin/glassisle");
     let own = std::env::current_exe().map_err(|e| e.to_string())?;
+    // From a package it is there for good, and a copy would never get its new versions.
+    let packed = own.starts_with("/usr/bin");
+    let program = if packed { own.clone() } else { home(".local/bin/glassisle") };
     if own != program {
         let new = program.with_extension("new");
         std::fs::create_dir_all(home(".local/bin")).and_then(|()| std::fs::copy(&own, &new)).and_then(|_| std::fs::rename(&new, &program)).map_err(|e| e.to_string())?;
     }
-    crate::windows::install(&program)?;
+    if !packed {
+        crate::windows::install(&program)?;
+    }
     let p = program.display();
     write(
         &config("systemd/user").join(SERVICE),
+        // `direct`: Plasma only gets its panels back when starting it again does not help.
         // Programs that are started from the bar belong to nobody else, but must not end with it.
-        &format!("[Unit]\nDescription=GlassIsle\nPartOf=graphical-session.target\nAfter=graphical-session.target {PLASMA}\nOnFailure={BACK}\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nExecStart=\"{p}\" --in-place\nRestart=on-failure\nRestartSec=1\nKillMode=process\n\n[Install]\nWantedBy=graphical-session.target\n"),
+        &format!("[Unit]\nDescription=GlassIsle\nPartOf=graphical-session.target\nAfter=graphical-session.target {PLASMA}\nOnFailure={BACK}\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nExecStart=\"{p}\" --in-place\nRestart=on-failure\nRestartMode=direct\nRestartSec=1\nKillMode=process\n\n[Install]\nWantedBy=graphical-session.target\n"),
     )?;
     write(&config("systemd/user").join(BACK), &format!("[Unit]\nDescription=Give Plasma its panels back\n\n[Service]\nType=oneshot\nExecStart=\"{p}\" --restore-kde\n"))?;
     run("systemctl", &["--user", "daemon-reload"])?;
     for q in QUIET {
         set(NOTIFY, &[q.0], q.1, Some(q.2))?;
     }
-    if !shown.is_empty() {
-        let away: Vec<_> = shown.into_iter().map(|p| (p.0, NOWHERE.to_string())).collect();
-        place(&away)?;
-    }
     run("systemctl", &["--user", "enable", SERVICE])?;
-    run("systemctl", &["--user", "restart", SERVICE])
+    if !panels.is_empty() {
+        write(&kept().join(PANELS), &panels)?;
+        change(|now| Ok(parted(&now).0))?;
+    }
+    run("systemctl", &["--user", "restart", SERVICE])?;
+    match shown() {
+        Some(0) => Ok(()),
+        Some(n) => Err(format!("Plasma still shows {n} of its panels")),
+        None => Err("Plasma does not say whether its panels are gone".into()),
+    }
 }
 
 /// Everything as it was before `replace`.
@@ -146,16 +172,37 @@ pub fn restore() -> Result<(), String> {
     let state = kept().join("before.json");
     let before: Before = std::fs::read_to_string(&state).ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or("nothing is known of how it was before")?;
     let _ = run("systemctl", &["--user", "disable", "--now", SERVICE]);
+    // First of all somebody needs a panel; whatever else does not work can be told afterwards.
+    panels_back()?;
     for (q, was) in QUIET.iter().zip(&before.quiet) {
         set(NOTIFY, &[q.0], q.1, was.as_deref())?;
     }
-    // Only those that are still there.
-    let now = panels(&layout()?);
-    let back: Vec<_> = before.panels.into_iter().filter(|b| now.iter().any(|n| n.0 == b.0 && n.1 == NOWHERE)).collect();
-    if !back.is_empty() {
-        place(&back)?;
-    }
+    icons(false);
     std::fs::remove_file(&state).map_err(|e| e.to_string())
+}
+/// The icons on the desktop of Plasma. They are not moved: its folder view only shows those with a name that no file has. What it
+/// showed before is written down next to that, and comes back.
+const ICONS: &str = "desktops().forEach(function(d){if(d.type!='org.kde.plasma.folder')return;d.currentConfigGroup=['General'];\
+var was=String(d.readConfig('glassisleMode',''));if(HIDE){if(was!='')return;\
+d.writeConfig('glassisleMode',d.readConfig('filterMode','0'));d.writeConfig('glassislePattern',d.readConfig('filterPattern','*'));\
+d.writeConfig('filterMode',1);d.writeConfig('filterPattern','.glassisle-shows-none');}else{if(was=='')return;\
+d.writeConfig('filterMode',parseInt(was));d.writeConfig('filterPattern',d.readConfig('glassislePattern','*'));\
+d.writeConfig('glassisleMode','');d.writeConfig('glassislePattern','');}d.reloadConfig();});";
+/// Waits for Plasma.
+pub fn icons(hide: bool) -> bool {
+    if !hide && !layout().is_ok_and(|t| t.lines().any(|l| l.strip_prefix("glassisleMode=").is_some_and(|v| !v.is_empty()))) {
+        return true;
+    }
+    let script = ICONS.replace("HIDE", if hide { "true" } else { "false" });
+    let args = ["--user", "--timeout=5", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", &script];
+    Command::new("busctl").args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+/// Whether the bar is there after signing in.
+pub fn autostart() -> bool {
+    run("systemctl", &["--user", "--quiet", "is-enabled", SERVICE]).is_ok()
+}
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    run("systemctl", &["--user", "--quiet", if on { "enable" } else { "disable" }, SERVICE])
 }
 /// The same from within the service itself, which ends by that.
 pub fn leave() {
@@ -170,8 +217,12 @@ fn socket() -> PathBuf {
 mod tests {
     use super::*;
     #[test]
-    fn panels_are_told_from_what_is_in_them() {
-        let text = "[Containments][1]\nlastScreen=0\nplugin=org.kde.plasma.folder\n\n[Containments][53]\nlastScreen=0\nplugin=org.kde.panel\n\n[Containments][53][Applets][54]\nlastScreen=7\nplugin=org.kde.panel\n\n[Containments][60]\nlastScreen=-1\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][71]\nplugin=org.kde.panel\nlastScreen=1";
-        assert_eq!(panels(text), [("53".to_string(), "0".to_string()), ("71".to_string(), "1".to_string())]);
+    fn panels_are_told_from_the_rest() {
+        let desk = "[Containments][1]\nplugin=org.kde.plasma.folder\n\n";
+        let panel = "[Containments][53]\nlastScreen=0\nplugin=org.kde.panel\n\n[Containments][53][Applets][57]\nplugin=org.kde.plasma.systemtray\n\n[Containments][53][Applets][57][Applets][58]\nplugin=x\n\n";
+        let last = "[Containments][5]\nplugin=org.kde.image\n\n[ScreenMapping]\nscreenMapping=[Containments][53]\n";
+        let (rest, panels) = parted(&format!("{desk}{panel}{last}"));
+        assert_eq!((rest.as_str(), panels.as_str()), (format!("{desk}{last}").as_str(), panel));
+        assert_eq!(parted(&rest), (rest.clone(), String::new()));
     }
 }

@@ -20,6 +20,9 @@ enum Detect {
         any: &'static [&'static str],
         none: &'static [&'static str],
     },
+    /// One of these packages of the system is installed.
+    #[cfg_attr(windows, allow(dead_code))]
+    Package(&'static [&'static str]),
     /// A .NET Windows Desktop runtime with this major version prefix.
     DotnetDesktop(&'static str),
 }
@@ -246,6 +249,148 @@ const CATALOG: &[Entry] = &[
     },
 ];
 
+/// The same for Linux, from the archive of the distribution. `winget_id` is the
+/// name of the package there.
+const LINUX: &[Entry] = &[
+    Entry {
+        id: "vulkan",
+        name: "Vulkan drivers",
+        group: "Graphics",
+        description: "Mesa drivers for Vulkan games on Intel and AMD graphics.",
+        winget_id: "mesa-vulkan-drivers",
+        detect: Detect::Package(&["mesa-vulkan-drivers"]),
+    },
+    Entry {
+        id: "vulkan-tools",
+        name: "Vulkan tools",
+        group: "Graphics",
+        description: "vulkaninfo and vkcube, to see whether Vulkan works.",
+        winget_id: "vulkan-tools",
+        detect: Detect::Package(&["vulkan-tools"]),
+    },
+    Entry {
+        id: "vaapi",
+        name: "Video acceleration (Intel)",
+        group: "Graphics",
+        description: "Lets the graphics chip decode video, which saves power.",
+        winget_id: "intel-media-va-driver",
+        detect: Detect::Package(&["intel-media-va-driver"]),
+    },
+    Entry {
+        id: "steam",
+        name: "Steam",
+        group: "Games",
+        description: "The store and launcher, with Proton for games made for Windows.",
+        winget_id: "steam-installer",
+        detect: Detect::Package(&["steam-installer", "steam", "steam-launcher"]),
+    },
+    Entry {
+        id: "lutris",
+        name: "Lutris",
+        group: "Games",
+        description: "One launcher for games from many stores.",
+        winget_id: "lutris",
+        detect: Detect::Package(&["lutris"]),
+    },
+    Entry {
+        id: "wine",
+        name: "Wine",
+        group: "Windows apps",
+        description: "Runs programs made for Windows.",
+        winget_id: "wine",
+        detect: Detect::Package(&["wine", "winehq-stable", "winehq-staging", "winehq-devel"]),
+    },
+    Entry {
+        id: "winetricks",
+        name: "Winetricks",
+        group: "Windows apps",
+        description: "Installs DirectX, Visual C++ and .NET parts into Wine.",
+        winget_id: "winetricks",
+        detect: Detect::Package(&["winetricks"]),
+    },
+    Entry {
+        id: "gamemode",
+        name: "GameMode",
+        group: "Performance",
+        description: "Gives a game more of the processor while it runs.",
+        winget_id: "gamemode",
+        detect: Detect::Package(&["gamemode"]),
+    },
+    Entry {
+        id: "mangohud",
+        name: "MangoHud",
+        group: "Performance",
+        description: "Frame rate, temperatures and load over a game.",
+        winget_id: "mangohud",
+        detect: Detect::Package(&["mangohud"]),
+    },
+    Entry {
+        id: "gamescope",
+        name: "Gamescope",
+        group: "Performance",
+        description: "Runs a game in its own screen, with scaling and frame limits.",
+        winget_id: "gamescope",
+        detect: Detect::Package(&["gamescope"]),
+    },
+    Entry {
+        id: "java",
+        name: "Java Runtime",
+        group: "Runtimes",
+        description: "For Minecraft and other games and apps written in Java.",
+        winget_id: "default-jre",
+        detect: Detect::Package(&[
+            "default-jre",
+            "openjdk-21-jre",
+            "openjdk-25-jre",
+            "openjdk-17-jre",
+        ]),
+    },
+    Entry {
+        id: "dotnet",
+        name: ".NET Runtime 8",
+        group: "Runtimes",
+        description: "For apps made with .NET.",
+        winget_id: "dotnet-runtime-8.0",
+        detect: Detect::Package(&["dotnet-runtime-8.0"]),
+    },
+    Entry {
+        id: "openal",
+        name: "OpenAL Soft",
+        group: "Runtimes",
+        description: "3D sound for many games.",
+        winget_id: "libopenal1",
+        detect: Detect::Package(&["libopenal1"]),
+    },
+    Entry {
+        id: "sdl2",
+        name: "SDL 2",
+        group: "Runtimes",
+        description: "Window, sound and controller library many games use.",
+        winget_id: "libsdl2-2.0-0",
+        detect: Detect::Package(&["libsdl2-2.0-0", "libsdl2-2.0-0t64", "libsdl2-compat-shim"]),
+    },
+];
+
+const fn here() -> &'static [Entry] {
+    if cfg!(windows) { CATALOG } else { LINUX }
+}
+
+/// Every installed package and its version.
+fn packages() -> std::collections::HashMap<String, String> {
+    if cfg!(windows) {
+        return Default::default();
+    }
+    let format = "-f=${db:Status-Status} ${Package} ${Version}\\n";
+    let said = run_hidden("dpkg-query", &["-W", format]).map(|output| output.stdout);
+    said.unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (name, version) = line.strip_prefix("installed ")?.split_once(' ')?;
+            Some((name.to_owned(), version.to_owned()))
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameComponent {
@@ -321,7 +466,8 @@ fn dotnet_desktop(prefix: &str) -> Option<String> {
 pub fn detect_all() -> Vec<GameComponent> {
     let uninstall = uninstall_entries();
     let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
-    CATALOG
+    let packages = packages();
+    here()
         .iter()
         .map(|entry| {
             let (installed, version) = match &entry.detect {
@@ -335,6 +481,10 @@ pub fn detect_all() -> Vec<GameComponent> {
                     .iter()
                     .find(|(name, _)| matches_name(name, all, any, none))
                     .map_or((false, None), |(_, version)| (true, version.clone())),
+                Detect::Package(names) => {
+                    let version = names.iter().find_map(|name| packages.get(*name).cloned());
+                    (version.is_some(), version)
+                }
                 Detect::DotnetDesktop(prefix) => {
                     let version = dotnet_desktop(prefix);
                     (version.is_some(), version)
@@ -355,16 +505,31 @@ pub fn detect_all() -> Vec<GameComponent> {
 
 /// True when winget (App Installer) is available.
 pub fn winget_available() -> bool {
+    #[cfg(not(windows))]
+    return run_hidden("apt-get", &["--version"]).is_ok_and(|output| output.success);
+    #[cfg(windows)]
     run_hidden("winget", &["--version"]).is_ok_and(|output| output.success)
 }
 
 /// Installs one component through winget. Installers that need admin
 /// rights show their own UAC prompt.
 pub fn install(id: &str) -> Result<String, String> {
-    let entry = CATALOG
+    let entry = here()
         .iter()
         .find(|entry| entry.id == id)
         .ok_or("Unknown component.")?;
+    #[cfg(not(windows))]
+    {
+        crate::programs::apt(&["install"], &[entry.winget_id])
+            .map(|()| format!("{} installed.", entry.name))
+            .map_err(|error| format!("{}: {error}", entry.name))
+    }
+    #[cfg(windows)]
+    install_with_winget(entry)
+}
+
+#[cfg(windows)]
+fn install_with_winget(entry: &Entry) -> Result<String, String> {
     let output = run_hidden(
         "winget",
         &[
@@ -426,9 +591,11 @@ mod tests {
 
     #[test]
     fn catalog_ids_are_unique() {
-        let mut ids: Vec<_> = CATALOG.iter().map(|entry| entry.id).collect();
-        ids.sort();
-        ids.dedup();
-        assert_eq!(ids.len(), CATALOG.len());
+        for catalog in [CATALOG, LINUX] {
+            let mut ids: Vec<_> = catalog.iter().map(|entry| entry.id).collect();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), catalog.len());
+        }
     }
 }

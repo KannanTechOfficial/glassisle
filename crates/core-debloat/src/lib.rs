@@ -55,6 +55,9 @@ struct CatalogFeature {
     #[serde(default)]
     #[allow(dead_code)]
     undo: Vec<CatalogChange>,
+    /// Of these only one can be on. Those of Windows have it in the labels.
+    #[serde(default)]
+    choice: Option<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -88,6 +91,26 @@ const PRESETS_JSON: &str = include_str!("../data/presets.json");
 struct ExtrasFile {
     features: Vec<CatalogFeature>,
     tasks: Vec<CatalogTask>,
+}
+
+/// The same for Linux: settings of KDE Plasma, units of systemd and packages.
+const LINUX_JSON: &str = include_str!("../data/linux.json");
+
+#[derive(Debug, serde::Deserialize)]
+struct LinuxFile {
+    features: Vec<CatalogFeature>,
+    tasks: Vec<CatalogTask>,
+    apps: Vec<CatalogApp>,
+    presets: Vec<DebloatPreset>,
+}
+
+fn linux_file() -> LinuxFile {
+    serde_json::from_str(LINUX_JSON).expect("the embedded Linux catalog is valid JSON")
+}
+
+/// The tests are about the catalog of Windows, wherever they run.
+const fn on_linux() -> bool {
+    cfg!(all(not(windows), not(test)))
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -142,6 +165,12 @@ fn labels() -> &'static LabelsFile {
 fn extras_file() -> &'static ExtrasFile {
     static EXTRAS: OnceLock<ExtrasFile> = OnceLock::new();
     EXTRAS.get_or_init(|| {
+        if on_linux() {
+            return ExtrasFile {
+                features: Vec::new(),
+                tasks: linux_file().tasks,
+            };
+        }
         let file =
             serde_json::from_str(EXTRAS_JSON).expect("the embedded extras catalog is valid JSON");
         if on_windows_10() {
@@ -154,6 +183,9 @@ fn extras_file() -> &'static ExtrasFile {
 
 /// The curated presets (Light, Balanced, Aggressive).
 pub fn presets() -> Vec<DebloatPreset> {
+    if on_linux() {
+        return linux_file().presets;
+    }
     let mut all: Vec<DebloatPreset> =
         serde_json::from_str(PRESETS_JSON).expect("the embedded presets are valid JSON");
     if core_model::STORE {
@@ -273,6 +305,14 @@ fn item_for_task(task: &CatalogTask) -> DebloatItem {
 fn catalog_file() -> &'static CatalogFile {
     static CATALOG: OnceLock<CatalogFile> = OnceLock::new();
     CATALOG.get_or_init(|| {
+        if on_linux() {
+            let file = linux_file();
+            return CatalogFile {
+                source: String::new(),
+                features: file.features,
+                apps: file.apps,
+            };
+        }
         let file =
             serde_json::from_str(CATALOG_JSON).expect("the embedded debloat catalog is valid JSON");
         if core_model::STORE {
@@ -316,7 +356,9 @@ fn item_for_feature(feature: &CatalogFeature) -> DebloatItem {
             .map(|change| change.key.clone())
             .unwrap_or_default(),
         windows11_only: false,
-        choice: label.and_then(|label| label.choice.clone()),
+        choice: label
+            .and_then(|label| label.choice.clone())
+            .or_else(|| feature.choice.clone()),
     }
 }
 
@@ -341,6 +383,19 @@ fn item_for_app(app: &CatalogApp) -> DebloatItem {
 /// What this Windows has. `applied` stays in any case, so that it can be undone.
 pub fn catalog_here(applied: &[String]) -> Vec<DebloatItem> {
     let mut items = catalog();
+    if on_linux() {
+        // Units that are not there can't be turned off.
+        items.retain(|item| {
+            item.kind != ChangeKind::ScheduledTask
+                || applied.contains(&item.id)
+                || extras_file()
+                    .tasks
+                    .iter()
+                    .filter(|task| task.id == item.id)
+                    .flat_map(|task| &task.tasks)
+                    .any(|unit| matches!(tasks::is_enabled(unit), Ok(Some(_))))
+        });
+    }
     if on_windows_10() {
         items.retain(|item| !ONLY_ON_11.contains(&item.id.as_str()) || applied.contains(&item.id));
     }
@@ -602,7 +657,32 @@ pub fn installed_apps() -> Option<Vec<String>> {
     }
     #[cfg(not(windows))]
     {
-        None
+        let said = |program: &str, args: &[&str]| {
+            let output = std::process::Command::new(program)
+                .args(args)
+                .output()
+                .ok()?;
+            output
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+        };
+        let packages = said(
+            "dpkg-query",
+            &["-W", "-f=${db:Status-Status} ${Package}\\n"],
+        )?;
+        let mut all: Vec<String> = packages
+            .lines()
+            .filter_map(|line| Some(line.strip_prefix("installed ")?.to_owned()))
+            .collect();
+        let snaps = said("snap", &["list"]).unwrap_or_default();
+        all.extend(
+            snaps
+                .lines()
+                .skip(1)
+                .filter_map(|line| Some(format!("snap:{}", line.split_whitespace().next()?))),
+        );
+        Some(all)
     }
 }
 
@@ -613,7 +693,15 @@ pub fn app_installed(target: &str, installed: &[String]) -> bool {
         .split(',')
         .map(|name| name.trim().to_ascii_lowercase())
         .filter(|name| !name.is_empty())
-        .any(|name| installed.iter().any(|package| package.starts_with(&name)))
+        .any(|name| {
+            installed.iter().any(|package| {
+                if on_linux() {
+                    *package == name
+                } else {
+                    package.starts_with(&name)
+                }
+            })
+        })
 }
 
 // -- Apply -----------------------------------------------------------------
@@ -871,14 +959,43 @@ mod tasks {
         false
     }
 
+    /// On Linux these are units of systemd.
     #[cfg(not(windows))]
-    pub fn is_enabled(_path: &str) -> Result<Option<bool>, String> {
-        Ok(None)
+    pub fn is_enabled(unit: &str) -> Result<Option<bool>, String> {
+        let output = std::process::Command::new("systemctl")
+            .args(["is-enabled", "--", unit])
+            .output()
+            .map_err(|error| error.to_string())?;
+        Ok(state(String::from_utf8_lossy(&output.stdout).trim()))
     }
 
+    /// What can't be turned on or off counts as not there.
     #[cfg(not(windows))]
-    pub fn set_enabled(_path: &str, _enabled: bool) -> Result<(), String> {
-        Err("scheduled tasks are only supported on Windows".to_owned())
+    pub fn state(said: &str) -> Option<bool> {
+        match said {
+            "enabled" | "enabled-runtime" => Some(true),
+            "disabled" | "masked" => Some(false),
+            _ => None,
+        }
+    }
+
+    /// systemd has the desktop ask for the password, once for several.
+    #[cfg(not(windows))]
+    pub fn set_enabled(unit: &str, enabled: bool) -> Result<(), String> {
+        let how = if enabled { "enable" } else { "disable" };
+        let output = std::process::Command::new("systemctl")
+            .args([how, "--now", "--", unit])
+            .output()
+            .map_err(|error| error.to_string())?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let said = String::from_utf8_lossy(&output.stderr);
+        let last = said.lines().rfind(|line| !line.trim().is_empty());
+        Err(last
+            .unwrap_or("systemd refused the change")
+            .trim()
+            .to_owned())
     }
 }
 
@@ -922,11 +1039,76 @@ fn remove_app(package: &str) -> Result<(), DebloatError> {
     }
     #[cfg(not(windows))]
     {
-        let _ = package;
-        Err(DebloatError::Appx(
-            "app removal is only supported on Windows".to_owned(),
-        ))
+        remove_package(package).map_err(DebloatError::Appx)
     }
+}
+
+/// Without these there is no desktop any more, or no way back to one.
+#[cfg(not(windows))]
+const VITAL: [&str; 12] = [
+    "plasma-desktop",
+    "plasma-workspace",
+    "kwin-wayland",
+    "kwin-common",
+    "sddm",
+    "gdm3",
+    "gnome-shell",
+    "network-manager",
+    "systemd",
+    "apt",
+    "sudo",
+    "polkitd",
+];
+
+/// The vital ones among what `apt-get -s remove` says would go.
+#[cfg(not(windows))]
+fn vital_in(simulated: &str) -> Option<&str> {
+    simulated
+        .lines()
+        .filter_map(|line| line.strip_prefix("Remv ")?.split(' ').next())
+        .find(|name| VITAL.contains(name))
+}
+
+#[cfg(not(windows))]
+fn remove_package(package: &str) -> Result<(), String> {
+    let (program, name) = match package.strip_prefix("snap:") {
+        Some(name) => ("snap", name),
+        None => ("apt-get", package),
+    };
+    let is_name = name.starts_with(|letter: char| letter.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || "+-.".contains(letter));
+    if !is_name {
+        return Err("invalid package name".to_owned());
+    }
+    let run = |program: &str, args: &[&str]| {
+        std::process::Command::new(program)
+            .args(args)
+            .output()
+            .map_err(|error| error.to_string())
+    };
+    let output = if program == "snap" {
+        // It keeps a copy of the data for a month.
+        run("pkexec", &["snap", "remove", name])?
+    } else {
+        let trial = run("apt-get", &["-s", "remove", "--", name])?;
+        if let Some(vital) = vital_in(&String::from_utf8_lossy(&trial.stdout)) {
+            return Err(format!(
+                "{name} is not removed: {vital}, which the desktop needs, would go with it"
+            ));
+        }
+        // Not purged: the settings stay, and are there again if it comes back.
+        run("pkexec", &["apt-get", "remove", "-y", "--", name])?
+    };
+    if output.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    let last = said.lines().rfind(|line| !line.trim().is_empty());
+    Err(last
+        .unwrap_or("the package could not be removed")
+        .to_owned())
 }
 
 // -- Registry backend ------------------------------------------------------
@@ -1158,7 +1340,81 @@ mod registry {
     }
 }
 
-#[cfg(not(windows))]
+/// The settings of KDE: `KDE\\kwinrc\\Plugins` is the group `Plugins` in `kwinrc`.
+#[cfg(all(not(windows), not(test)))]
+mod registry {
+    use std::process::Command;
+
+    /// Stands for a value that is not there.
+    const NONE: &str = "\u{1}none";
+
+    /// The arguments for the file and its groups.
+    fn place(path: &str) -> Result<Vec<&str>, String> {
+        let mut parts = path.split('\\');
+        let (Some("KDE"), Some(file)) = (parts.next(), parts.next()) else {
+            return Err(format!("{path} is no setting of KDE"));
+        };
+        let mut args = vec!["--file", file];
+        for group in parts {
+            args.extend(["--group", group]);
+        }
+        Ok(args)
+    }
+
+    pub fn read_raw(path: &str, name: &str) -> Result<Option<String>, String> {
+        let output = Command::new("kreadconfig6")
+            .args(place(path)?)
+            .args(["--key", name, "--default", NONE])
+            .output()
+            .map_err(|error| format!("kreadconfig6: {error}"))?;
+        let value = String::from_utf8_lossy(&output.stdout);
+        let value = value.trim_end_matches('\n');
+        Ok((value != NONE).then(|| value.to_owned()))
+    }
+
+    pub fn write(path: &str, name: &str, value: &str) -> Result<(), String> {
+        write_backup(path, name, (value != "delete").then_some(value))
+    }
+
+    pub fn write_backup(path: &str, name: &str, original: Option<&str>) -> Result<(), String> {
+        let mut command = Command::new("kwriteconfig6");
+        command.args(place(path)?).args(["--key", name, "--notify"]);
+        match original {
+            Some(value) => command.args(["--", value]),
+            None => command.arg("--delete"),
+        };
+        let status = command
+            .status()
+            .map_err(|error| format!("kwriteconfig6: {error}"))?;
+        if !status.success() {
+            return Err(format!("{path} could not be written"));
+        }
+        if path.contains("kwinrc") {
+            // KWin reads most of its settings only when it is told to.
+            let _ = Command::new("busctl")
+                .args([
+                    "--user",
+                    "call",
+                    "org.kde.KWin",
+                    "/KWin",
+                    "org.kde.KWin",
+                    "reconfigure",
+                ])
+                .output();
+        }
+        Ok(())
+    }
+
+    pub fn snapshot_key(_path: &str) -> Result<Vec<(String, String, Option<String>)>, String> {
+        Ok(Vec::new())
+    }
+
+    pub fn delete_key(_path: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(all(not(windows), test))]
 mod registry {
     // Non-Windows builds keep the logic testable without touching a registry.
     use std::sync::Mutex;
@@ -1226,6 +1482,37 @@ mod tests {
         assert!(all.iter().any(|item| item.kind == ChangeKind::Registry));
         assert!(all.iter().any(|item| item.privilege == Privilege::Elevated));
         assert!(all.iter().any(|item| item.privilege == Privilege::Standard));
+    }
+
+    #[test]
+    fn the_catalog_of_linux_is_well_formed() {
+        let file = linux_file();
+        let mut ids: Vec<&str> = file.features.iter().map(|f| f.id.as_str()).collect();
+        ids.extend(file.tasks.iter().map(|task| task.id.as_str()));
+        for preset in &file.presets {
+            for id in &preset.item_ids {
+                assert!(ids.contains(&id.as_str()), "{} has {id}", preset.id);
+            }
+        }
+        ids.extend(file.apps.iter().map(|app| app.id.as_str()));
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "an id is there twice");
+        for change in file.features.iter().flat_map(|feature| &feature.apply) {
+            assert!(change.key.starts_with(r"KDE\") && change.key.split('\\').count() >= 3);
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_desktop_itself_is_never_removed() {
+        let trial = "Inst x\nRemv kdeconnect [1]\nRemv plasma-desktop [6.7]\n";
+        assert_eq!(vital_in(trial), Some("plasma-desktop"));
+        assert_eq!(vital_in("Remv kdeconnect [1]\n"), None);
+        assert_eq!(tasks::state("static"), None);
+        assert_eq!(tasks::state("enabled"), Some(true));
+        assert!(remove_package("--help").is_err());
     }
 
     #[test]

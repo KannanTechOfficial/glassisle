@@ -48,7 +48,38 @@ const PROTECTED: &[&str] = &[
     "shellhwdetection",
 ];
 
+/// The same for the services of a Linux system.
+const PROTECTED_LINUX: &[&str] = &[
+    "accounts-daemon",
+    "apparmor",
+    "dbus",
+    "dbus-broker",
+    "display-manager",
+    "emergency",
+    "gdm",
+    "gdm3",
+    "lightdm",
+    "networkmanager",
+    "polkit",
+    "rescue",
+    "sddm",
+    "udisks2",
+    "ufw",
+    "wpa_supplicant",
+];
+
 pub fn is_protected(name: &str) -> bool {
+    if cfg!(not(windows)) {
+        let name = name.to_ascii_lowercase();
+        let name = name.trim_end_matches(".service");
+        if PROTECTED_LINUX.contains(&name)
+            || ["systemd-", "user@", "user-runtime-dir@", "getty@", "initrd"]
+                .iter()
+                .any(|start| name.starts_with(start))
+        {
+            return true;
+        }
+    }
     PROTECTED.contains(&name.to_ascii_lowercase().as_str())
 }
 
@@ -452,21 +483,198 @@ pub fn set_start_type(name: &str, start: StartType) -> Result<(), String> {
     imp::set_start_type(name, start)
 }
 
+/// The services of systemd. `systemctl` asks for the password of an
+/// administrator by itself where one is needed.
+#[cfg(not(windows))]
+mod linux {
+    use super::{ServiceAction, ServiceInfo, ServiceState, StartType, is_protected};
+    use std::collections::BTreeMap;
+    use std::process::Command;
+
+    fn systemctl(args: &[&str]) -> Result<String, String> {
+        let output = Command::new("systemctl")
+            .args(args)
+            .env("LC_ALL", "C")
+            .env("SYSTEMD_COLORS", "0")
+            .output()
+            .map_err(|error| format!("systemctl could not be started: {error}"))?;
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        let error = String::from_utf8_lossy(&output.stderr);
+        Err(match error.trim() {
+            "" => "systemd refused it".to_owned(),
+            text => text.to_owned(),
+        })
+    }
+
+    /// Only names of services, nothing `systemctl` could take for an option.
+    fn unit(name: &str) -> Result<String, String> {
+        let fine = !name.is_empty()
+            && !name.starts_with('-')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "@.-_:\\".contains(c));
+        if !fine {
+            return Err(format!("not a service: {name}"));
+        }
+        Ok(format!("{}.service", name.trim_end_matches(".service")))
+    }
+
+    fn start_type(state: &str) -> StartType {
+        match state.trim() {
+            "enabled" | "enabled-runtime" | "linked" => StartType::Automatic,
+            "masked" | "masked-runtime" => StartType::Disabled,
+            "generated" | "transient" => StartType::System,
+            // Nothing starts it at the start of the computer, but something
+            // else may, or the user.
+            _ => StartType::Manual,
+        }
+    }
+
+    /// The blocks `systemctl show` writes, an empty line between them.
+    pub(super) fn parse(text: &str) -> Vec<ServiceInfo> {
+        text.split("\n\n")
+            .filter_map(|block| {
+                let values: BTreeMap<&str, &str> = block
+                    .lines()
+                    .filter_map(|line| line.split_once('='))
+                    .collect();
+                let value = |key: &str| values.get(key).copied().unwrap_or_default();
+                let name = value("Id").strip_suffix(".service")?.to_owned();
+                if value("LoadState") == "not-found" {
+                    return None;
+                }
+                let state = match value("ActiveState") {
+                    "active" | "reloading" => ServiceState::Running,
+                    "inactive" | "failed" => ServiceState::Stopped,
+                    "activating" => ServiceState::StartPending,
+                    "deactivating" => ServiceState::StopPending,
+                    _ => ServiceState::Other,
+                };
+                // A service that has done its work and ended is not running.
+                let state = match value("SubState") {
+                    "exited" | "dead" if state == ServiceState::Running => ServiceState::Stopped,
+                    _ => state,
+                };
+                let protected = is_protected(&name);
+                Some(ServiceInfo {
+                    display_name: match value("Description") {
+                        "" => name.clone(),
+                        text => text.to_owned(),
+                    },
+                    description: value("FragmentPath").to_owned(),
+                    state,
+                    start_type: start_type(value("UnitFileState")),
+                    pid: value("MainPID").parse().ok().filter(|pid| *pid > 0),
+                    can_stop: value("CanStop") == "yes" && !protected,
+                    protected,
+                    name,
+                })
+            })
+            .collect()
+    }
+
+    const ASKED: &str = "--property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,CanStop,FragmentPath";
+
+    pub fn list() -> Result<Vec<ServiceInfo>, String> {
+        let mut all = parse(&systemctl(&["show", "*.service", "--all", ASKED])?);
+        // Those that systemd has not even loaded, because nothing starts them.
+        let files = systemctl(&[
+            "list-unit-files",
+            "--type=service",
+            "--no-legend",
+            "--no-pager",
+        ])
+        .unwrap_or_default();
+        let known: std::collections::HashSet<String> =
+            all.iter().map(|service| service.name.clone()).collect();
+        for line in files.lines() {
+            let mut words = line.split_whitespace();
+            let (Some(file), Some(state)) = (words.next(), words.next()) else {
+                continue;
+            };
+            let Some(name) = file.strip_suffix(".service") else {
+                continue;
+            };
+            // A template is not a service yet, an alias is one twice.
+            if name.ends_with('@') || state == "alias" || known.contains(name) {
+                continue;
+            }
+            all.push(ServiceInfo {
+                name: name.to_owned(),
+                display_name: name.to_owned(),
+                description: String::new(),
+                state: ServiceState::Stopped,
+                start_type: start_type(state),
+                pid: None,
+                can_stop: false,
+                protected: is_protected(name),
+            });
+        }
+        all.sort_by_key(|service| service.display_name.to_lowercase());
+        Ok(all)
+    }
+
+    pub fn read_start_type(name: &str) -> Result<StartType, String> {
+        let unit = unit(name)?;
+        systemctl(&["show", &unit, "--property=UnitFileState", "--value"])
+            .map(|text| start_type(&text))
+    }
+
+    pub fn control(name: &str, action: ServiceAction) -> Result<(), String> {
+        let unit = unit(name)?;
+        let verb = match action {
+            ServiceAction::Start => "start",
+            ServiceAction::Stop => "stop",
+            ServiceAction::Restart => "restart",
+        };
+        systemctl(&[verb, &unit]).map(drop)
+    }
+
+    pub fn set_start_type(name: &str, start: StartType) -> Result<(), String> {
+        let unit = unit(name)?;
+        let now = read_start_type(name)?;
+        let verb = match start {
+            StartType::Automatic | StartType::Delayed => "enable",
+            StartType::Manual => "disable",
+            StartType::Disabled => "mask",
+            StartType::Boot | StartType::System => {
+                return Err("systemd makes this service itself".to_owned());
+            }
+        };
+        if now == StartType::Disabled && start != StartType::Disabled {
+            systemctl(&["unmask", &unit])?;
+        }
+        systemctl(&[verb, &unit]).map(drop)
+    }
+}
+
 #[cfg(not(windows))]
 pub fn list() -> Result<Vec<ServiceInfo>, String> {
-    Ok(Vec::new())
+    linux::list()
 }
 #[cfg(not(windows))]
-pub fn read_start_type(_name: &str) -> Result<StartType, String> {
-    Err("only supported on Windows".to_owned())
+pub fn read_start_type(name: &str) -> Result<StartType, String> {
+    linux::read_start_type(name)
 }
 #[cfg(not(windows))]
-pub fn control(_name: &str, _action: ServiceAction) -> Result<(), String> {
-    Err("only supported on Windows".to_owned())
+pub fn control(name: &str, action: ServiceAction) -> Result<(), String> {
+    if is_protected(name) && action != ServiceAction::Start {
+        return Err(format!(
+            "{name} is protected: the computer needs it to run safely."
+        ));
+    }
+    linux::control(name, action)
 }
 #[cfg(not(windows))]
-pub fn set_start_type(_name: &str, _start: StartType) -> Result<(), String> {
-    Err("only supported on Windows".to_owned())
+pub fn set_start_type(name: &str, start: StartType) -> Result<(), String> {
+    if is_protected(name) {
+        return Err(format!(
+            "{name} is protected: the computer needs it to run safely."
+        ));
+    }
+    linux::set_start_type(name, start)
 }
 
 #[cfg(test)]
@@ -497,5 +705,19 @@ mod tests {
             .unwrap();
         assert!(rpc.protected);
         assert_eq!(rpc.state, ServiceState::Running);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn reads_what_systemd_says() {
+        let text = "Id=cups.service\nDescription=CUPS Scheduler\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=812\nCanStop=yes\nFragmentPath=/usr/lib/systemd/system/cups.service\n\nId=gone.service\nLoadState=not-found\n\nId=dbus.service\nDescription=D-Bus\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=static\nMainPID=0\nCanStop=yes\n\nId=old.service\nLoadState=masked\nActiveState=inactive\nSubState=dead\nUnitFileState=masked\n";
+        let all = linux::parse(text);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0].name, "cups");
+        assert_eq!((all[0].pid, all[0].can_stop), (Some(812), true));
+        assert_eq!(all[0].start_type, StartType::Automatic);
+        assert!(all[1].protected && !all[1].can_stop && all[1].pid.is_none());
+        assert_eq!(all[2].start_type, StartType::Disabled);
+        assert!(control("-H host", ServiceAction::Start).is_err());
     }
 }

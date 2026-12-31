@@ -46,9 +46,11 @@ pub(crate) fn follow(program: &'static str, args: &'static [&'static str], mut l
     });
 }
 /// Nobody waits for it, but it is not left behind as a dead one either.
-pub(crate) fn start((program, args): (&'static str, Vec<String>)) {
+pub(crate) fn start((program, args): (&str, Vec<String>)) {
     use std::os::unix::process::CommandExt;
-    let mut c = Command::new(program);
+    // As a unit of its own, as Plasma does it. Otherwise it would count as a part of the bar, with all of its memory.
+    let mut c = Command::new("systemd-run");
+    c.args(["--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--", program]);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
     std::thread::spawn(move || c.status());
 }

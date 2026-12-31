@@ -30,8 +30,27 @@ impl super::DiskProvider for SystemDiskProvider {
         let Ok(disks) = Disks::new_with_refreshed_list() else {
             return Vec::new();
         };
+        #[cfg(not(windows))]
+        let mut known = std::collections::HashSet::new();
         disks
             .iter()
+            .filter(|disk| {
+                #[cfg(not(windows))]
+                {
+                    // Packages of Snap, memory and a second view of a drive that
+                    // is in the list already are not drives.
+                    let device = disk.name().to_string_lossy().into_owned();
+                    device.starts_with("/dev/")
+                        && !device.starts_with("/dev/loop")
+                        && !disk.mount_point().starts_with("/boot")
+                        && known.insert(device)
+                }
+                #[cfg(windows)]
+                {
+                    let _ = disk;
+                    true
+                }
+            })
             .map(|disk| {
                 let total = disk.total_space();
                 let free = disk.available_space();
@@ -62,7 +81,11 @@ impl super::DiskProvider for SystemDiskProvider {
 
 /// Explains why health is unknown on a stock, non-elevated install.
 fn health_reason() -> &'static str {
-    "This drive does not expose SMART status to Windows"
+    if cfg!(windows) {
+        "This drive does not expose SMART status to Windows"
+    } else {
+        "This drive does not report its health"
+    }
 }
 
 /// Takes an optional SMART health reading and merges it into a disk list.

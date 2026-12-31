@@ -130,9 +130,94 @@ fn quiet_for() -> Duration {
         Duration::from_millis(GetTickCount().wrapping_sub(last.dwTime).into())
     }
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn quiet_for() -> Duration {
     Duration::ZERO
+}
+#[cfg(target_os = "linux")]
+use quiet::quiet_for;
+
+/// The desktop says when nobody has touched anything for a moment, and when
+/// somebody does again. While a film or a game keeps the screen on it says
+/// nothing, so `screen_filled` has nothing to add.
+#[cfg(target_os = "linux")]
+mod quiet {
+    use std::sync::{Mutex, Once};
+    use std::time::{Duration, Instant};
+
+    use smithay_client_toolkit::reexports::client::globals::{GlobalListContents, registry_queue_init};
+    use smithay_client_toolkit::reexports::client::protocol::{wl_registry, wl_seat::WlSeat};
+    use smithay_client_toolkit::reexports::client::{Connection, Dispatch, QueueHandle, delegate_noop};
+    use smithay_client_toolkit::reexports::protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::{Event, ExtIdleNotificationV1};
+    use smithay_client_toolkit::reexports::protocols::ext::idle_notify::v1::client::ext_idle_notifier_v1::ExtIdleNotifierV1;
+
+    /// Shorter breaks are none.
+    const BREAK: Duration = Duration::from_secs(2);
+    static SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+    static START: Once = Once::new();
+
+    pub fn quiet_for() -> Duration {
+        START.call_once(|| {
+            let _ = std::thread::Builder::new()
+                .name("overlay-quiet".to_owned())
+                .spawn(listen);
+        });
+        SINCE
+            .lock()
+            .unwrap()
+            .map_or(Duration::ZERO, |since| since.elapsed())
+    }
+
+    struct Ears;
+
+    fn listen() {
+        let Ok(conn) = Connection::connect_to_env() else {
+            return;
+        };
+        let Ok((globals, mut queue)) = registry_queue_init::<Ears>(&conn) else {
+            return;
+        };
+        let handle = queue.handle();
+        let (Ok(notifier), Ok(seat)) = (
+            globals.bind::<ExtIdleNotifierV1, _, _>(&handle, 1..=1, ()),
+            globals.bind::<WlSeat, _, _>(&handle, 1..=1, ()),
+        ) else {
+            return;
+        };
+        let _notification =
+            notifier.get_idle_notification(BREAK.as_millis() as u32, &seat, &handle, ());
+        while queue.blocking_dispatch(&mut Ears).is_ok() {}
+        *SINCE.lock().unwrap() = None;
+    }
+
+    impl Dispatch<ExtIdleNotificationV1, ()> for Ears {
+        fn event(
+            _: &mut Self,
+            _: &ExtIdleNotificationV1,
+            event: Event,
+            (): &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            *SINCE.lock().unwrap() = match event {
+                Event::Idled => Instant::now().checked_sub(BREAK),
+                _ => None,
+            };
+        }
+    }
+    impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Ears {
+        fn event(
+            _: &mut Self,
+            _: &wl_registry::WlRegistry,
+            _: wl_registry::Event,
+            _: &GlobalListContents,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+    delegate_noop!(Ears: ExtIdleNotifierV1);
+    delegate_noop!(Ears: ignore WlSeat);
 }
 
 /// Does the window in front cover its whole monitor, as a game or a film

@@ -171,9 +171,17 @@ pub fn reveal_path(path: String) -> Result<(), String> {
     if core_model::STORE && target.is_dir() {
         return core_system::package::open_outside(&path, "");
     }
+    #[cfg(not(windows))]
+    return core_files::shell::reveal(&target).map_err(|error| error.to_string());
+    #[cfg(windows)]
+    show_in_explorer(&target)
+}
+
+#[cfg(windows)]
+fn show_in_explorer(target: &std::path::Path) -> Result<(), String> {
     let mut command = std::process::Command::new(core_system::os::windows_tool("explorer"));
     if target.is_dir() {
-        command.arg(&target);
+        command.arg(target);
     } else {
         command.arg(format!("/select,{}", target.display()));
     }
@@ -375,18 +383,17 @@ pub fn shell_context_menu(
     x: f64,
     y: f64,
 ) -> Result<(), String> {
-    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    // The file manager shows its own menu there.
+    #[cfg(not(windows))]
+    let hwnd = 0;
     let origin = window.inner_position().map_err(|error| error.to_string())?;
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
     let screen_x = origin.x + (x * scale).round() as i32;
     let screen_y = origin.y + (y * scale).round() as i32;
-    core_files::shell::native_context_menu(
-        hwnd.0 as isize,
-        std::path::Path::new(&path),
-        screen_x,
-        screen_y,
-    )
-    .map_err(|error| error.to_string())
+    core_files::shell::native_context_menu(hwnd, std::path::Path::new(&path), screen_x, screen_y)
+        .map_err(|error| error.to_string())
 }
 
 /// The user's common folders, as quick targets for the analyzer.
@@ -400,7 +407,8 @@ pub struct KnownFolder {
 
 #[tauri::command]
 pub fn known_folders() -> Vec<KnownFolder> {
-    let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let Some(home) = std::env::var_os(home).map(PathBuf::from) else {
         return Vec::new();
     };
     let mut folders = vec![KnownFolder {

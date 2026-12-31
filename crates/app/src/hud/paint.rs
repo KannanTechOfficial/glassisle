@@ -41,50 +41,17 @@ use windows::core::{BOOL, HSTRING, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::layout::{Arrangement, Face, Icon, Layout, MOUSE_ASPECT, face};
-use super::readout::{Line, side_by_side};
+pub use super::picture::Palette;
+use super::picture::{
+    BLACK, CYAN, GREEN, Picture, Piece, Rgb, SHADOWS, WHITE, YELLOW, ink_of, letters_of, set,
+};
+use super::readout::Line;
 use crate::keyboard::{KeyboardSettings, parse};
 use crate::overlay::OverlaySettings;
 
-pub type Rgb = [u8; 3];
-const WHITE: Rgb = [255, 255, 255];
-const BLACK: Rgb = [0, 0, 0];
-const GREEN: Rgb = [0x7d, 0xff, 0x6b];
-const CYAN: Rgb = [0x5c, 0xe1, 0xff];
-const YELLOW: Rgb = [0xff, 0xd8, 0x4d];
 /// The glass of the keys, and what is written on a light pressed one.
 const GLASS: Rgb = [24, 27, 36];
 const INK: Rgb = [0x0b, 0x0d, 0x12];
-
-/// What depends on the look of the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Palette {
-    /// The accent on this light or dark app, and the strong one of a pressed key.
-    pub accent: Rgb,
-    pub pressed: Rgb,
-    pub good: Rgb,
-    pub bad: Rgb,
-}
-
-impl Palette {
-    /// As in tokens.css.
-    pub fn of(theme: &str, dark: bool) -> Self {
-        let (light, bright) = match theme {
-            "blue" => ([0x0a, 0x6c, 0xff], [0x7c, 0xb3, 0xff]),
-            "violet" => ([0x7c, 0x4d, 0xff], [0xc4, 0xb5, 0xfd]),
-            "cyan" => ([0x08, 0x91, 0xb2], [0x67, 0xe8, 0xf9]),
-            "ember" => ([0xe5, 0x48, 0x4d], [0xfd, 0xa4, 0xaf]),
-            "lime" => ([0x3f, 0x7d, 0x0b], [0xbe, 0xf2, 0x64]),
-            "amber" => ([0xb2, 0x6b, 0x00], [0xfc, 0xd3, 0x4d]),
-            _ => ([0x12, 0xa1, 0x50], [0x86, 0xef, 0xac]),
-        };
-        Self {
-            accent: if dark { bright } else { light },
-            pressed: light,
-            good: if dark { [74, 222, 128] } else { [22, 163, 74] },
-            bad: if dark { [251, 113, 133] } else { [220, 53, 69] },
-        }
-    }
-}
 
 fn color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
     let part = |value: u8| f32::from(value) / 255.0;
@@ -97,94 +64,6 @@ fn color(rgb: Rgb, alpha: f32) -> D2D1_COLOR_F {
 }
 fn at(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
-}
-
-/// Pixels in memory: blue, green, red and alpha, already multiplied by it.
-#[derive(Clone, Default)]
-pub struct Picture {
-    pub width: i32,
-    pub height: i32,
-    px: Vec<u8>,
-}
-
-impl Picture {
-    /// Lays `upper` over this one, which has the same size.
-    fn under(&mut self, upper: &Self) {
-        for (low, high) in self
-            .px
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(upper.px.as_chunks::<4>().0.iter())
-        {
-            let through = 255 - u32::from(high[3]);
-            if through == 255 {
-                continue;
-            }
-            for (l, h) in low.iter_mut().zip(high) {
-                *l = (u32::from(*h) + (u32::from(*l) * through + 127) / 255).min(255) as u8;
-            }
-        }
-    }
-
-    /// The black shadow of this picture: `sigma` wide, `down` lower, `strength`
-    /// dark. `clear`: none of it where the picture itself is.
-    fn shadow(&self, sigma: f32, down: f32, strength: f32, clear: bool) -> Self {
-        let (w, h) = (self.width as usize, self.height as usize);
-        let reach = (sigma * 3.0).ceil().max(1.0) as usize;
-        let kernel: Vec<f32> = {
-            let raw: Vec<f32> = (0..=2 * reach)
-                .map(|i| (-(i as f32 - reach as f32).powi(2) / (2.0 * sigma * sigma)).exp())
-                .collect();
-            let sum: f32 = raw.iter().sum();
-            raw.iter().map(|v| v / sum).collect()
-        };
-        let mask: Vec<f32> = self
-            .px
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| f32::from(p[3]) / 255.0)
-            .collect();
-        let mut across = vec![0.0f32; w * h];
-        for y in 0..h {
-            let row = &mask[y * w..(y + 1) * w];
-            if row.iter().all(|v| *v == 0.0) {
-                continue;
-            }
-            for x in 0..w {
-                let from = x.saturating_sub(reach);
-                let to = (x + reach).min(w - 1);
-                across[y * w + x] = (from..=to).map(|i| row[i] * kernel[i + reach - x]).sum();
-            }
-        }
-        let down = down.round() as isize;
-        let mut px = vec![0u8; w * h * 4];
-        for y in 0..h {
-            let middle = y as isize - down;
-            for x in 0..w {
-                let mut sum = 0.0;
-                for (k, weight) in kernel.iter().enumerate() {
-                    let row = middle + k as isize - reach as isize;
-                    if (0..h as isize).contains(&row) {
-                        sum += across[row as usize * w + x] * weight;
-                    }
-                }
-                let left = if clear { 1.0 - mask[y * w + x] } else { 1.0 };
-                px[(y * w + x) * 4 + 3] = (sum * strength * left * 255.0).round() as u8;
-            }
-        }
-        Self {
-            width: self.width,
-            height: self.height,
-            px,
-        }
-    }
-
-    #[cfg(test)]
-    pub fn pixels(&self) -> &[u8] {
-        &self.px
-    }
 }
 
 /// A bitmap of Windows that Direct2D draws on.
@@ -654,19 +533,7 @@ impl Painter {
         if lines.is_empty() {
             return Ok(None);
         }
-        let ink = match settings.font_color.as_str() {
-            "accent" => palette.accent,
-            "green" => GREEN,
-            "cyan" => CYAN,
-            "yellow" => YELLOW,
-            _ => WHITE,
-        };
-        let size = scale
-            * match settings.font_size.as_str() {
-                "small" => 12.0,
-                "large" => 18.0,
-                _ => 14.0,
-            };
+        let (ink, size) = (ink_of(settings, palette), scale * letters_of(settings));
         let (row, pad_x, pad_y) = (size * 1.35, 10.0 * scale, 6.0 * scale);
         let label = self.format(
             size,
@@ -674,44 +541,16 @@ impl Painter {
             DWRITE_TEXT_ALIGNMENT_LEADING,
         )?;
         let value = self.format(size, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-        // Text, whether it is bold or faint, and its left, row and width.
-        let mut pieces: Vec<(String, bool, bool, f32, usize, f32)> = Vec::new();
-        let (mut width, rows);
-        if settings.layout == "stacked" {
-            let mut labels = 0.0f32;
-            let mut values = Vec::new();
-            for line in lines {
-                labels = labels.max(self.width_of(line.label, &label)?);
-                values.push(self.width_of(&line.value, &value)?);
-            }
-            let widest = values.iter().copied().fold(0.0, f32::max);
-            width = labels + 2.2 * size + widest;
-            for (n, line) in lines.iter().enumerate() {
-                pieces.push((line.label.to_owned(), false, false, 0.0, n, labels));
-                pieces.push((
-                    line.value.clone(),
-                    true,
-                    false,
-                    width - values[n],
-                    n,
-                    values[n],
-                ));
-            }
-            rows = lines.len();
-        } else {
-            width = 0.0;
-            let all = side_by_side(lines, settings.layout == "double");
-            rows = all.len();
-            for (n, runs) in all.into_iter().enumerate() {
-                let mut x = 0.0;
-                for run in runs {
-                    x += run.before * size;
-                    let wide = self.width_of(&run.text, if run.bold { &value } else { &label })?;
-                    pieces.push((run.text, run.bold, run.faint, x, n, wide));
-                    x += wide + run.after * size;
-                }
-                width = f32::max(width, x);
-            }
+        let mut failed = None;
+        let (pieces, width, rows) = set(lines, &settings.layout, size, |text, bold| {
+            self.width_of(text, if bold { &value } else { &label })
+                .unwrap_or_else(|error| {
+                    failed = Some(error);
+                    0.0
+                })
+        });
+        if let Some(error) = failed {
+            return Err(error);
         }
         let edge = margin as f32;
         let (wide, high) = (width + 2.0 * pad_x, rows as f32 * row + 2.0 * pad_y);
@@ -720,7 +559,15 @@ impl Painter {
             high.ceil() as i32 + 2 * margin,
         )?;
         canvas.draw(true, |target| {
-            for (text, bold, faint, x, n, w) in &pieces {
+            for Piece {
+                text,
+                bold,
+                faint,
+                x,
+                row: n,
+                width: w,
+            } in &pieces
+            {
                 let layout = self.text(text, if *bold { &value } else { &label }, w.ceil(), row)?;
                 // SAFETY: drawing on a target that is being drawn on.
                 unsafe {
@@ -744,8 +591,9 @@ impl Painter {
             Ok(())
         })?;
         let mut done = canvas.picture();
-        done.under(&letters.shadow(3.0 * scale, 0.0, 0.6, false));
-        done.under(&letters.shadow(scale, scale, 0.9, false));
+        for (sigma, down, strength) in SHADOWS {
+            done.under(&letters.shadow(sigma * scale, down * scale, strength, false));
+        }
         done.under(&letters);
         Ok(Some(done))
     }

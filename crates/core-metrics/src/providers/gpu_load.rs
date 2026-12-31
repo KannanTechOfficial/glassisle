@@ -120,7 +120,7 @@ fn running_times() -> Vec<u64> {
 
 #[cfg(not(windows))]
 fn running_times() -> Vec<u64> {
-    Vec::new()
+    super::linux_gpu::running_times()
 }
 
 #[cfg(test)]

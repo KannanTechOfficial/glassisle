@@ -5,7 +5,7 @@
 //! utilisation, temperature and power without administrator rights or an
 //! extra driver; other vendors fall back to an explicit "unavailable".
 
-#[cfg(all(windows, feature = "nvidia"))]
+#[cfg(all(any(windows, target_os = "linux"), feature = "nvidia"))]
 mod nvml {
     use core_model::{GpuSnapshot, Metric};
     use nvml_wrapper::Nvml;
@@ -102,5 +102,5 @@ mod nvml {
     }
 }
 
-#[cfg(all(windows, feature = "nvidia"))]
+#[cfg(all(any(windows, target_os = "linux"), feature = "nvidia"))]
 pub use nvml::NvidiaGpuProvider;

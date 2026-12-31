@@ -6,13 +6,13 @@ use smooth_platform::util::thread;
 use smooth_platform::web;
 use std::path::{Path, PathBuf};
 
-/// Utility: this copy is part of Windows All-in-One Utility and gets new versions with it. Fetching one
+/// Utility: this copy is part of GlassIsle and gets new versions with it. Fetching one
 /// from here would put the original in its place, so it neither looks nor fetches.
 pub const ON: bool = false;
 /// Utility: what the program is called that this copy belongs to. The edition of the Microsoft Store has a name of its own.
 pub const PART_OF: &str = match option_env!("UTILITY_EDITION") {
     Some(e) if matches!(e.as_bytes(), b"store") => "Desktop Utility & Widgets",
-    _ => "Windows All-in-One Utility",
+    _ => "GlassIsle",
 };
 
 /// What came of looking for a new version.

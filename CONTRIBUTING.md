@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Windows All-in-One Utility.
+Thanks for helping improve GlassIsle.
 
 ## Setup
 

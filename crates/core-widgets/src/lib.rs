@@ -24,7 +24,11 @@ use core_system::os::WINDOWS_11_BUILD;
 use serde::Serialize;
 
 /// File name of the widgets program, in the folder of the app.
-pub const PROGRAM: &str = "utility-widgets.exe";
+pub const PROGRAM: &str = if cfg!(windows) {
+    "utility-widgets.exe"
+} else {
+    "glassisle"
+};
 /// Version of Smooth it is made from.
 pub const SMOOTH_VERSION: &str = "0.6.0";
 
@@ -62,6 +66,13 @@ fn support_for(build: Option<u32>, arm: bool) -> Support {
 
 /// How well the widgets work on this PC.
 pub fn support() -> Support {
+    // It draws on the layers KWin and most other Wayland desktops have.
+    if cfg!(not(windows)) {
+        return match std::env::var_os("WAYLAND_DISPLAY") {
+            Some(_) => Support::Full,
+            None => Support::None,
+        };
+    }
     support_for(core_system::os::windows_build(), is_arm())
 }
 

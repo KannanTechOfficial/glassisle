@@ -73,6 +73,11 @@ pub fn build_report(
             found.catalog.as_ref().map(|_| ()).map_err(Clone::clone),
         ),
     ];
+    // The catalog is for drivers of Windows only. An empty answer from it says nothing here.
+    if cfg!(all(not(windows), not(test))) {
+        sources.truncate(1);
+        sources[0].name = "fwupd".into();
+    }
     // One of the two is enough to know whether a driver is current.
     let online = sources.iter().any(|source| source.ok);
     sources.extend(found.maker_states);

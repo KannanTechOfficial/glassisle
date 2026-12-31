@@ -1174,7 +1174,7 @@ mod tests {
     fn programs_stand_in_three_groups_and_unfold() {
         let mut st = example();
         st.tm.sheet = Sheet::Processes;
-        assert_eq!(shown(&st), ["Apps (1)", "Chat (2)", "Background processes (1)", "sync", "Windows processes (1)", "csrss"]);
+        assert_eq!(shown(&st), ["Apps (1)", "Chat (2)", "Background processes (1)", "sync", &format!("{} (1)", tr("Windows processes")), "csrss"]);
         st.tm.open.insert(r"c:\apps\chat.exe".into());
         assert_eq!(shown(&st)[1..4], ["Chat (2)", "Chat.exe  10", "chat.exe  11"]);
         st.drafts.insert(Field::Tasks, TextBox::new("20"));

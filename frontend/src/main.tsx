@@ -2,7 +2,9 @@ import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/app.css';
 import { ErrorBoundary } from './components/feedback/ErrorBoundary';
-import { SHORT_NAME } from './lib/edition';
+import { LINUX, SHORT_NAME } from './lib/edition';
+
+document.documentElement.classList.toggle('linux', LINUX);
 
 // The shipped app is not a browser: no devtools and no browser right-click
 // menu. Text fields keep theirs (copy/paste); components with their own

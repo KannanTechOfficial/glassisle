@@ -1,4 +1,4 @@
-Changes to Smooth 0.6.0 for Windows All-in-One Utility
+Changes to Smooth 0.6.0 for GlassIsle (until 1.6.2: Windows All-in-One Utility)
 ======================================================
 
 2026-12-31
@@ -7,14 +7,21 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   Windows (shell layout.rs, notch_picture.rs, render.rs, search.rs, state.rs, ui.rs, views). What is below them has the same names
   there: painting with tiny-skia and cosmic-text (compose src/linux), services of the system (platform src/linux), and the window
   on the layer shell of Wayland (shell src/linux). Parts of the shell the views need are copied word for word (shell linux/parts.rs).
-- What works there: disk, memory, processor, battery, sound, network, Bluetooth power, brightness, power mode, open windows, music
-  (MPRIS), notifications, weather, tray icons, timer, search, Start, settings, the menu of an app. --replace-kde takes the place of
-  the panels and pop-ups of Plasma, --restore-kde gives it back.
+- What works there: all islands of the bar, their panels, Start and search, quick settings, settings, the task manager, notifications,
+  the motion island, music with lyrics and the bars of the sound, clipboard, stash, screenshots, to-do, calendar, timer, screen time,
+  downloads, Steam, voice chats, limits and agents, cards on the wallpaper and on the lock screen (linux lockcards.rs), live previews,
+  the switchers as a grid and with a depth (linux hall.rs, compose linux/stage.rs), icons of the desktop that step aside, a blur
+  while nobody is there, and glass that KWin blurs. --replace-kde takes the place of the panels and pop-ups of Plasma,
+  --restore-kde gives it back.
+- Three surfaces: look.surface is pure (white, or black), wallpaper (washed in its colour) or glass. An island that keeps the computer
+  awake: "Stay awake" (core config.rs, state.rs, views/bar.rs, views/settings.rs).
 - The parts for Windows are only built there (compose lib.rs, platform lib.rs, shell build.rs, all three Cargo.toml; render.rs,
   notch_picture.rs and the set-up of tests in search.rs, views/start.rs, views/switcher.rs).
 - For both: a disk says itself what it is called and where it is (platform stats.rs `short` and `root`; views/bar.rs,
   views/widgets.rs), and render.rs can paint a list that has scrolled together with its places to click (`view_at`). "Run as
   administrator" and "Change icon" are only in the menu on Windows (views/menu.rs). Nothing looks different on Windows.
+- On Linux only: the apps alone at the lower edge as a dock and the rest in a row at the upper one ([bar] split; core/config.rs,
+  layout.rs, views/bar.rs, views/settings.rs, shell linux), and icons up to 64 (config.rs, views/bar.rs). On Windows neither is there.
 - Icons on Linux: Fluent System Icons by Microsoft, MIT (compose res).
 
 2026-12-30
@@ -310,3 +317,31 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - The island at the top has the colour of a window that fills the screen, as the bar does (notch.rs, overlay.rs, jobs.rs, app.rs).
 - wallpaper::watch is started, which it never was: a moving wallpaper that comes, changes or goes is seen (wallpaper.rs, app.rs,
   jobs.rs).
+- Linux: with a dock and a top bar, Start is wider, and both rows hide by themselves, each at its own edge (layout.rs,
+  views/start.rs, views/bar.rs, linux/life.rs, linux/window.rs).
+- Linux: the window of the bar is as high as the screen, only the parts that changed are painted, and never more than one picture
+  for each of the screen (linux/window.rs, linux/app.rs).
+- The list of a panel can be painted apart from the rest of it, so that scrolling only moves it on Linux (render.rs, linux/app.rs).
+- Linux: icons are made equally large, whatever empty edge their files have (platform/linux/apps.rs).
+- Linux: icons of its own, drawn in this version, in place of those of the programs (platform/linux/own_icons.rs, apps.rs, image.rs,
+  core/config.rs, views/settings.rs).
+- The preview of a window has the volume of its program, and can wind a video back and forward (views/widgets.rs, views/notch.rs,
+  platform/media.rs; Linux only so far).
+- Linux: a bar on every screen, each a program of its own (linux/window.rs, linux/windows.rs, linux/app.rs, linux/main.rs,
+  platform/linux/displays.rs).
+- Linux: panels can be used with the keyboard, text can be marked with the mouse, the bar of a list can be dragged (linux/point.rs),
+  and input methods work (linux/window.rs).
+- Linux: screen readers can read the bar and use it, through AccessKit (linux/reader.rs).
+- Linux: a window is pulled out by its preview (linux/life.rs, linux/windows.rs), and folders on the desktop take files
+  (linux/carry.rs, linux/cards.rs).
+- Linux: notifications have their buttons and are kept over a restart (platform/linux/notify.rs, serve.rs, state.rs, views/menu.rs),
+  and the notification island is there (linux/app.rs).
+- Linux: the bar can stay over games, its accent follows Plasma, and external monitors have their brightness (linux/life.rs,
+  platform/linux/util.rs, power.rs).
+- Linux: the dock follows the pointer at every step (linux/app.rs, linux/life.rs).
+- Linux: sounds belong to the program that is connected, not to the library that plays them (platform/linux/audio.rs).
+- Linux: names of apps in the language of the user, signs on tray icons and the wheel on them, another Bluetooth adapter, networks
+  with a sign-in page, commands with quotes, how the wallpaper is laid (platform/linux/util.rs, apps.rs, tray.rs, net.rs,
+  startup.rs, wallpaper.rs).
+- Linux: databases of other programs are read through libsqlite3, and downloads of Chrome and those made from it have a percent
+  (platform/linux/sqlite.rs, downloads.rs).

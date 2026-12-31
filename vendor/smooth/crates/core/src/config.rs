@@ -92,6 +92,11 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
+choice!(
+    /// Utility: what panels are made of, where that can be chosen (not on Windows). `Pure`: white in the light theme and
+    /// black in the dark one. `Wallpaper`: the colour of the wallpaper. `Glass`: as on Windows.
+    Surface { Pure, Wallpaper, Glass }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -275,12 +280,15 @@ pub struct General {
 #[serde(default)]
 pub struct Look {
     pub theme: Theme,
+    pub surface: Surface,
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
+    /// GlassIsle: the icon theme for the apps; empty is the one of the desktop.
+    pub icons: String,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
@@ -343,6 +351,10 @@ pub struct Bar {
     /// Utility: how much of that colour there is, 0 (clear glass) – 1 (nothing shines through).
     pub shelf_tint: f32,
     pub hide: Hide,
+    /// GlassIsle, on Linux: the cup that keeps the computer awake.
+    pub show_awake: bool,
+    /// GlassIsle, on Linux: only the apps stay at the lower edge, as a dock. Everything else is in a row at the upper one.
+    pub split: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
@@ -533,7 +545,8 @@ impl Bar {
         self.order.insert(at, i);
     }
     pub const ICON_SIZE_MIN: f32 = 16.0;
-    pub const ICON_SIZE_MAX: f32 = 32.0;
+    /// On Linux the dock grows with them.
+    pub const ICON_SIZE_MAX: f32 = if cfg!(windows) { 32.0 } else { 64.0 };
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -595,6 +608,8 @@ pub struct Alerts {
     pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
+    /// GlassIsle: where a new one is goes on the clipboard, instead of the picture.
+    pub shot_path: bool,
     pub muted: Vec<String>,
     /// Utility: they come down from the top of the screen instead of into the pill.
     pub island: bool,
@@ -676,10 +691,12 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             theme: Theme::Auto,
+            surface: Surface::Pure,
             glass: Glass::Live,
             tint: 0.62,
             accent: String::new(),
             font: String::new(),
+            icons: if cfg!(windows) { String::new() } else { "GlassIsle".into() },
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,
@@ -723,6 +740,8 @@ impl Default for Bar {
             shelf_colour: "app".into(),
             shelf_tint: 1.0,
             hide: Hide::Never,
+            show_awake: true,
+            split: false,
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
@@ -770,6 +789,7 @@ impl Default for Alerts {
             seconds: 6,
             agents: Agents::Off,
             shots: true,
+            shot_path: false,
             muted: vec![],
             island: false,
             island_size: NoteSize::Auto,

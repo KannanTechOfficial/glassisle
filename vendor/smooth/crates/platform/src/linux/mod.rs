@@ -1,11 +1,13 @@
 //! The same modules on Linux, one for each feature. What a view may ask for has the names and the shape it has on Windows, so that
 //! views need not know which of them they are on. What is not known on Linux is empty, and the views leave it out.
 pub mod apps;
+pub mod own_icons;
 pub mod audio;
 pub mod badges;
 pub mod batteries;
 pub mod browsers;
 pub mod calls;
+pub mod clipboard;
 pub mod displays;
 pub mod downloads;
 pub mod files;
@@ -13,6 +15,7 @@ pub mod glassed;
 pub mod gpu;
 pub mod image;
 pub mod keys;
+pub mod shots;
 pub mod lockscreen;
 pub mod machine;
 pub mod makers;
@@ -23,7 +26,8 @@ pub mod package;
 pub mod power;
 pub mod privacy;
 pub mod procs;
-mod run;
+pub(crate) mod run;
+pub mod serve;
 pub mod services;
 pub mod startup;
 pub mod stats;

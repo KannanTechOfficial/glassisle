@@ -1,6 +1,7 @@
 import { Pin, PinOff, Plus, RotateCcw, Trash2, Zap } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { LINUX } from '../../lib/edition';
 import { messageOf } from '../../lib/errors';
 import { cachedInvoke, invalidate } from '../../lib/cache';
 import { cn } from '../../lib/cn';
@@ -119,7 +120,7 @@ export function PowerPage() {
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-[13.5px] font-medium text-text">{label(plan)}</p>
-                    <p className="truncate font-mono text-[10.5px] text-faint">{plan.guid}</p>
+                    {!LINUX && <p className="truncate font-mono text-[10.5px] text-faint">{plan.guid}</p>}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -137,14 +138,14 @@ export function PowerPage() {
                       Activate
                     </Button>
                   )}
-                  <IconButton
+                  {!LINUX && <IconButton
                     icon={Trash2}
                     size={15}
                     label={protectedPlan ? 'Balanced is the plan Windows falls back to, so it stays' : plan.active ? 'Switch to another plan before removing this one' : `Remove ${label(plan)}`}
                     disabled={busy !== null || plan.active || protectedPlan}
                     onClick={() => setConfirm(plan)}
                     className="hover:text-bad disabled:opacity-30"
-                  />
+                  />}
                 </div>
               </li>
             );
@@ -153,9 +154,9 @@ export function PowerPage() {
       </GlassCard>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" icon={Plus} disabled={busy !== null} onClick={() => void run('ultimate', () => invoke('power_plan_add_ultimate'), ['Ultimate Performance added', 'It now appears in the plan list.'], 'Could not add Ultimate Performance')}>
+        {!LINUX && <Button variant="secondary" icon={Plus} disabled={busy !== null} onClick={() => void run('ultimate', () => invoke('power_plan_add_ultimate'), ['Ultimate Performance added', 'It now appears in the plan list.'], 'Could not add Ultimate Performance')}>
           Add Ultimate Performance
-        </Button>
+        </Button>}
         {pinned && (
           <Button variant="ghost" icon={PinOff} onClick={() => void run('unpin', () => invoke('power_plan_pin', { guid: null }), ['Power plan no longer pinned', 'Windows can switch plans again.'], 'Could not unpin')}>
             Stop keeping a plan active

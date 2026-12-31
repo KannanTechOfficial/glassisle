@@ -128,6 +128,9 @@ pub fn lost(text: &str) -> Vec<toml::Value> {
 /// is asking.
 pub fn photo(path: &str) -> bool {
     let b = path.as_bytes();
+    if cfg!(not(windows)) && b.len() > 1 && b[0] == b'/' && b[1] != b'/' {
+        return path.chars().count() <= 1000 && !path.chars().any(char::is_control);
+    }
     let drive = b.len() > 7 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
     path.is_empty() || drive && path.chars().count() <= 1000 && !path.chars().any(char::is_control)
 }

@@ -9,9 +9,12 @@
 //! show. Each window is as large as what it draws, lets every click through and
 //! never takes the focus. `overlay::sync_hud` says what goes where.
 
+#[cfg(target_os = "linux")]
+mod layer;
 mod layout;
 #[cfg(windows)]
 mod paint;
+mod picture;
 mod readout;
 #[cfg(windows)]
 mod window;
@@ -76,7 +79,9 @@ pub enum Message {
 pub fn show(scene: Scene) {
     #[cfg(windows)]
     window::show(scene);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    layer::show(scene);
+    #[cfg(not(any(windows, target_os = "linux")))]
     drop(scene);
 }
 
@@ -84,7 +89,9 @@ pub fn show(scene: Scene) {
 pub fn tell(message: Message) {
     #[cfg(windows)]
     window::tell(message);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    layer::tell(message);
+    #[cfg(not(any(windows, target_os = "linux")))]
     drop(message);
 }
 

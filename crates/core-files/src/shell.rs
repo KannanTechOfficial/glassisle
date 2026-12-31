@@ -60,7 +60,12 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, FileError> {
         .parent()
         .ok_or_else(|| io(path, "a drive root can't be renamed"))?;
     let target = parent.join(new_name.trim());
-    if target.exists() && !target.as_os_str().eq_ignore_ascii_case(path.as_os_str()) {
+    // Another way to write the same name is no other file, except where big and small letters differ.
+    #[cfg(windows)]
+    let same = target.as_os_str().eq_ignore_ascii_case(path.as_os_str());
+    #[cfg(not(windows))]
+    let same = target == path;
+    if target.symlink_metadata().is_ok() && !same {
         return Err(io(&target, "something with that name already exists"));
     }
     std::fs::rename(path, &target).map_err(|error| io(path, error.to_string()))?;
@@ -100,6 +105,51 @@ pub fn open_terminal(dir: &Path) -> Result<(), FileError> {
         return core_system::package::open_outside(&program, &arguments)
             .map_err(|error| io(dir, error));
     }
+    #[cfg(not(windows))]
+    {
+        // The terminal chosen in the settings of KDE, then what is there.
+        let chosen = std::process::Command::new("kreadconfig6")
+            .args([
+                "--file",
+                "kdeglobals",
+                "--group",
+                "General",
+                "--key",
+                "TerminalApplication",
+            ])
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .unwrap_or_default();
+        let known = [
+            "xdg-terminal-exec",
+            "konsole",
+            "gnome-terminal",
+            "kitty",
+            "alacritty",
+            "xterm",
+        ];
+        for terminal in std::iter::once(chosen.as_str()).chain(known) {
+            let Some(program) = terminal.split_whitespace().next() else {
+                continue;
+            };
+            let mut command = std::process::Command::new(program);
+            // Most take the folder they are started in; this one asks a copy of
+            // itself that runs already.
+            if program.ends_with("ghostty") {
+                command.arg(format!("--working-directory={}", dir.display()));
+            }
+            if start(dir, command.current_dir(dir)).is_ok() {
+                return Ok(());
+            }
+        }
+        return Err(io(dir, "no terminal was found"));
+    }
+    #[cfg(windows)]
+    terminal_of_windows(dir)
+}
+
+#[cfg(windows)]
+fn terminal_of_windows(dir: &Path) -> Result<(), FileError> {
     // Arguments are passed as separate argv entries, never through a shell
     // string, so a path with quotes can't inject commands.
     if std::process::Command::new("wt.exe")
@@ -248,17 +298,84 @@ pub fn native_context_menu(hwnd: isize, path: &Path, x: i32, y: i32) -> Result<(
 
 #[cfg(not(windows))]
 pub fn open(path: &Path) -> Result<(), FileError> {
-    Err(io(path, "only supported on Windows"))
+    start(path, std::process::Command::new("xdg-open").arg(path))
+}
+
+/// Starts a program that lives on by itself.
+#[cfg(not(windows))]
+pub(crate) fn start(path: &Path, command: &mut std::process::Command) -> Result<(), FileError> {
+    use std::process::Stdio;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| io(path, error.to_string()))?;
+    // Somebody has to hear that it has ended, or it stays in the list.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// Asks the file manager of the desktop, which every desktop has under the
+/// same name.
+#[cfg(not(windows))]
+fn file_manager(path: &Path, what: &str) -> Result<(), FileError> {
+    let done = std::process::Command::new("busctl")
+        .args([
+            "--user",
+            "call",
+            "org.freedesktop.FileManager1",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1",
+            what,
+            "ass",
+            "1",
+        ])
+        .arg(uri(path))
+        .arg("")
+        .output()
+        .map_err(|error| io(path, error.to_string()))?;
+    if done.status.success() {
+        Ok(())
+    } else {
+        Err(io(path, "the file manager did not answer"))
+    }
+}
+
+/// `file:///home/me/My%20file`
+#[cfg(not(windows))]
+fn uri(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    let mut text = String::from("file://");
+    for byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-_.~".contains(byte) {
+            text.push(*byte as char);
+        } else {
+            text.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    text
 }
 
 #[cfg(not(windows))]
 pub fn properties(path: &Path) -> Result<(), FileError> {
-    Err(io(path, "only supported on Windows"))
+    file_manager(path, "ShowItemProperties")
 }
 
+/// Shows the file in the file manager, or the inside of a folder.
+#[cfg(not(windows))]
+pub fn reveal(path: &Path) -> Result<(), FileError> {
+    if path.is_dir() {
+        return open(path);
+    }
+    file_manager(path, "ShowItems").or_else(|_| open(path.parent().unwrap_or(path)))
+}
+
+/// No other program can show the menu of a file manager, so the file is shown
+/// there, where a right-click opens it.
 #[cfg(not(windows))]
 pub fn native_context_menu(_hwnd: isize, path: &Path, _x: i32, _y: i32) -> Result<(), FileError> {
-    Err(io(path, "only supported on Windows"))
+    file_manager(path, "ShowItems")
 }
 
 #[cfg(test)]

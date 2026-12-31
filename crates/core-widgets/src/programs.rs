@@ -186,8 +186,23 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    /// The programs of this user that have a file of their own to start them:
+    /// everything with a window, and few without.
     pub fn paths() -> Vec<String> {
-        Vec::new()
+        let mut all: Vec<String> = std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| {
+                std::fs::read(entry.path().join("cgroup"))
+                    .is_ok_and(|text| String::from_utf8_lossy(&text).contains("/app-"))
+            })
+            .filter_map(|entry| std::fs::read_link(entry.path().join("exe")).ok())
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        all.sort();
+        all.dedup();
+        all
     }
 }
 

@@ -56,6 +56,10 @@ impl Card {
             c => Color::parse(c),
         };
         let own = |dark| Palette::new(dark, accent.unwrap_or(st.accent), st.cfg.look.tint);
+        #[cfg(not(windows))]
+        if st.cfg.look.surface != smooth_core::config::Surface::Glass && matches!(self.item.style, CardStyle::Dark | CardStyle::Light) {
+            return st.on_surface(own(self.item.style == CardStyle::Dark));
+        }
         match self.item.style {
             CardStyle::Glass => st.pal,
             CardStyle::Dark => Palette { tint: (rgb(0x36373b).alpha(0.62), rgb(0x2a2b30).alpha(0.68)), solid: rgb(0x36373b), rim: Color::WHITE.alpha(0.10), ..own(true) },

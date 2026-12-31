@@ -87,7 +87,47 @@ pub fn screens() -> Vec<Screen> {
         let n = |k: &str| read(&p.join(k))?.parse::<f32>().ok();
         Some(Screen { monitor: 0, level: (n("brightness")? / n("max_brightness")?.max(1.0)).clamp(0.0, 1.0) })
     };
-    one().into_iter().collect()
+    one().into_iter().chain(others().into_iter().map(|o| Screen { monitor: o.0, level: o.2 })).collect()
+}
+const LIGHT: &str = "org.kde.ScreenBrightness";
+fn about(path: &str, k: &str) -> Option<String> {
+    let of = if path.ends_with("ScreenBrightness") { LIGHT.to_string() } else { format!("{LIGHT}.Display") };
+    Some(ask("busctl", &["--user", "get-property", LIGHT, path, &of, k])?.trim().to_string())
+}
+/// Those that are connected by a cable, as far as Plasma can tell them how bright to be: number, path, and how bright.
+fn others() -> Vec<(isize, String, f32)> {
+    let names = about("/org/kde/ScreenBrightness", "DisplaysDBusNames").unwrap_or_default();
+    let all: Vec<String> = names.split('"').skip(1).step_by(2).map(|n| format!("/org/kde/ScreenBrightness/{n}")).collect();
+    let one = |(i, p): (usize, String)| {
+        if about(&p, "IsInternal")?.ends_with("true") {
+            return None;
+        }
+        let n = |k: &str| about(&p, k)?.split(' ').nth(1)?.parse::<f32>().ok();
+        let level = n("Brightness")? / n("MaxBrightness")?.max(1.0);
+        Some((i as isize + 1, p, level.clamp(0.0, 1.0)))
+    };
+    all.into_iter().enumerate().filter_map(one).collect()
+}
+/// The same for somebody who moves a slider: only the last wish counts.
+pub fn wish_brightness(monitor: isize, level: f32) {
+    use std::sync::{Mutex, OnceLock, mpsc};
+    static TO: OnceLock<Mutex<mpsc::Sender<(isize, f32)>>> = OnceLock::new();
+    let to = TO.get_or_init(|| {
+        let (send, get) = mpsc::channel::<(isize, f32)>();
+        std::thread::spawn(move || {
+            while let Ok(v) = get.recv() {
+                let (m, v) = get.try_iter().last().unwrap_or(v);
+                if m == 0 {
+                    set_brightness(v);
+                } else if let Some((_, p, _)) = others().into_iter().find(|o| o.0 == m) {
+                    let most = about(&p, "MaxBrightness").and_then(|t| t.split(' ').nth(1)?.parse::<f32>().ok()).unwrap_or(10000.0);
+                    tell("busctl", &["--user", "call", LIGHT, &p, "org.kde.ScreenBrightness.Display", "SetBrightness", "iu", &((most * v.clamp(0.01, 1.0)) as i32).to_string(), "0"]);
+                }
+            }
+        });
+        Mutex::new(send)
+    });
+    let _ = to.lock().unwrap_or_else(|e| e.into_inner()).send((monitor, level));
 }
 /// logind lets the one who sits in front of it do that.
 pub fn set_brightness(level: f32) -> bool {
@@ -110,4 +150,21 @@ pub fn session(verb: &str) {
         "sleep" => tell("systemctl", &["suspend"]),
         _ => false,
     };
+}
+
+/// Nobody puts the computer to sleep by itself, nor darkens or locks the screen, for as long as this is there. Plasma forgets it when
+/// the connection ends, so it cannot outlive the program.
+pub struct Awake {
+    _held: Vec<zbus::blocking::Connection>,
+}
+impl Awake {
+    pub fn new(why: &str) -> Option<Awake> {
+        let ask = |to: &str, path: &str| {
+            let c = zbus::blocking::Connection::session().ok()?;
+            c.call_method(Some(to), path, Some(to), "Inhibit", &("GlassIsle", why)).ok()?;
+            Some(c)
+        };
+        let held: Vec<_> = [("org.freedesktop.ScreenSaver", "/ScreenSaver"), ("org.freedesktop.PowerManagement.Inhibit", "/org/freedesktop/PowerManagement/Inhibit")].iter().filter_map(|(to, path)| ask(to, path)).collect();
+        (!held.is_empty()).then_some(Awake { _held: held })
+    }
 }

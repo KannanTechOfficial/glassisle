@@ -24,10 +24,34 @@ const CRITICAL: &[&str] = &[
     "dwm.exe",
     "memory compression",
     "secure system",
+    // Linux: without these the session ends at once.
+    "systemd",
+    "init",
+    "(sd-pam)",
+    "kwin_wayland",
+    "kwin_wayland_wr",
+    "kwin_x11",
+    "gnome-shell",
+    "xorg",
+    "startplasma-way",
+    "ksmserver",
+    "plasma_session",
+    "dbus-daemon",
+    "dbus-broker",
+    "dbus-broker-lau",
+    "sddm",
+    "sddm-helper",
+    "gdm3",
+    "systemd-logind",
+    "systemd-journal",
+    "systemd-udevd",
 ];
 
 pub fn is_critical(name: &str, pid: u32) -> bool {
-    pid <= 4 || CRITICAL.contains(&name.to_ascii_lowercase().as_str())
+    let name = name.to_ascii_lowercase();
+    // Linux cuts names after 15 letters, and the list has them that way.
+    let short = name.get(..15).filter(|_| !cfg!(windows));
+    pid <= 4 || CRITICAL.contains(&name.as_str()) || short.is_some_and(|s| CRITICAL.contains(&s))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,8 +113,10 @@ impl ProcessMonitor {
             .system
             .processes()
             .iter()
+            // Linux lists the threads of a program as well.
+            .filter(|(_, process)| process.thread_kind().is_none())
             .map(|(pid, process)| {
-                let name = process.name().to_string_lossy().to_string();
+                let name = name_of(process);
                 let disk = process.disk_usage();
                 let pid = pid.as_u32();
                 ProcessInfo {
@@ -122,17 +148,23 @@ impl ProcessMonitor {
             .system
             .process(Pid::from_u32(pid))
             .ok_or("The process has already exited.")?;
-        let name = process.name().to_string_lossy().to_string();
+        let name = name_of(process);
         if is_critical(&name, pid) {
             return Err(format!(
-                "{name} is a core Windows process; ending it would crash or sign out Windows."
+                "{name} is a core {} process; ending it would crash or sign out the computer.",
+                if cfg!(windows) { "Windows" } else { "Linux" }
             ));
         }
         if process.kill() {
             Ok(name)
         } else {
             Err(format!(
-                "Windows refused to end {name}. It may belong to another user or need administrator rights."
+                "{} refused to end {name}. It may belong to another user or need administrator rights.",
+                if cfg!(windows) {
+                    "Windows"
+                } else {
+                    "The system"
+                }
             ))
         }
     }
@@ -175,9 +207,56 @@ pub fn set_priority(pid: u32, priority: Priority) -> Result<(), String> {
     Ok(())
 }
 
+/// The nice value stands for the class. Everybody may lower a priority; to
+/// raise one, Linux asks for the password of an administrator.
 #[cfg(not(windows))]
-pub fn set_priority(_pid: u32, _priority: Priority) -> Result<(), String> {
-    Err("only supported on Windows".to_owned())
+pub fn set_priority(pid: u32, priority: Priority) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let nice = match priority {
+        Priority::Idle => "19",
+        Priority::BelowNormal => "10",
+        Priority::Normal => "0",
+        Priority::AboveNormal => "-5",
+        Priority::High => "-10",
+    };
+    // Each thread has a priority of its own.
+    let mut threads: Vec<String> = std::fs::read_dir(format!("/proc/{pid}/task"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|thread| thread.file_name().into_string().ok())
+        .collect();
+    if threads.is_empty() {
+        threads.push(pid.to_string());
+    }
+    let run = |command: &mut Command| {
+        command
+            .args(["-n", nice, "-p"])
+            .args(&threads)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    if run(&mut Command::new("renice")) || run(Command::new("pkexec").arg("renice")) {
+        Ok(())
+    } else {
+        Err("The priority was not changed. Raising one needs administrator rights.".to_owned())
+    }
+}
+
+/// Linux cuts names after 15 letters; the file of the program has all of it.
+fn name_of(process: &sysinfo::Process) -> String {
+    let name = process.name().to_string_lossy().to_string();
+    if cfg!(windows) || name.len() < 15 {
+        return name;
+    }
+    process
+        .exe()
+        .and_then(|exe| exe.file_name())
+        .map(|file| file.to_string_lossy().to_string())
+        .filter(|file| file.starts_with(&name))
+        .unwrap_or(name)
 }
 
 #[cfg(test)]
@@ -190,6 +269,20 @@ mod tests {
         assert!(is_critical("LSASS.EXE", 700));
         assert!(is_critical("anything", 4));
         assert!(!is_critical("chrome.exe", 1234));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn long_names_are_protected_too() {
+        for name in [
+            "kwin_wayland_wrapper",
+            "startplasma-wayland",
+            "dbus-broker-launch",
+            "systemd-journald",
+        ] {
+            assert!(is_critical(name, 900), "{name}");
+        }
+        assert!(!is_critical("kwin_wayland-is-not-this", 900));
     }
 
     #[test]

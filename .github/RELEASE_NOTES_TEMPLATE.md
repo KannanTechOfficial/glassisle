@@ -1,4 +1,4 @@
-# Windows All-in-One Utility vX.Y.Z
+# GlassIsle vX.Y.Z
 
 One line about what this release is.
 

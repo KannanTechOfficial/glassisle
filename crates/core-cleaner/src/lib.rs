@@ -63,7 +63,7 @@ pub struct Measure {
 /// and takes size and date from the listing of the folder instead of opening
 /// each file. Nothing is ever deleted by what this says.
 pub fn measure(env: &dyn Env, target: CleanTarget, now: i64) -> Measure {
-    let cutoff = now - MIN_AGE.as_millis() as i64;
+    let cutoff = now - paths::min_age(target).as_millis() as i64;
     let mut found = Measure::default();
     for root in paths::roots_for(env, target) {
         if let Ok(root) = std::fs::canonicalize(&root) {
@@ -94,7 +94,8 @@ fn measure_folder(target: CleanTarget, folder: &Path, cutoff_ms: i64, found: &mu
         }
         if meta.is_dir() {
             measure_folder(target, &path, cutoff_ms, found);
-        } else if paths::file_allowed(target, &entry.file_name().to_string_lossy())
+        } else if paths::is_own(target, &meta)
+            && paths::file_allowed(target, &entry.file_name().to_string_lossy())
             && modified_of(&meta) <= cutoff_ms
         {
             found.bytes += meta.len();
@@ -105,7 +106,7 @@ fn measure_folder(target: CleanTarget, folder: &Path, cutoff_ms: i64, found: &mu
 
 /// Walks every allowlisted root of `target` and builds a dry-run plan.
 pub fn plan(env: &dyn Env, target: CleanTarget, now: i64) -> CleanPlan {
-    let cutoff = now - MIN_AGE.as_millis() as i64;
+    let cutoff = now - paths::min_age(target).as_millis() as i64;
     let mut files = Vec::new();
     let mut skipped = Vec::new();
 
@@ -142,9 +143,29 @@ fn recycle_bin_bytes() -> u64 {
     recycle_bin().0
 }
 
+/// The size of the trash in the home folder. That of other drives is emptied
+/// with it, but not worth waking them for.
 #[cfg(not(windows))]
 fn recycle_bin_bytes() -> u64 {
-    0
+    fn size(folder: &Path) -> u64 {
+        std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)))
+            .map(|(path, meta)| {
+                if meta.is_dir() {
+                    size(&path)
+                } else {
+                    meta.len()
+                }
+            })
+            .sum()
+    }
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")));
+    data.map_or(0, |data| size(&data.join("Trash/files")))
 }
 
 fn walk(
@@ -178,13 +199,15 @@ fn walk(
                 };
                 if meta.file_type().is_dir() {
                     walk(target, root, &valid, cutoff_ms, files, skipped);
-                } else if !paths::file_allowed(
-                    target,
-                    &valid
-                        .file_name()
-                        .map(|name| name.to_string_lossy().to_string())
-                        .unwrap_or_default(),
-                ) {
+                } else if !paths::is_own(target, &meta)
+                    || !paths::file_allowed(
+                        target,
+                        &valid
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_default(),
+                    )
+                {
                     continue;
                 } else if modified_ms(&valid) > cutoff_ms {
                     skipped.push(SkippedFile {
@@ -232,6 +255,11 @@ pub fn execute_with_progress(
             }],
             finished_at_ms: now,
         };
+    }
+
+    #[cfg(not(windows))]
+    if plan.target.by_system() {
+        return clean_by_system(plan, now);
     }
 
     let mut receipts = Vec::with_capacity(plan.files.len());
@@ -336,16 +364,79 @@ fn recycle_bin() -> (u64, u64) {
 
 #[cfg(not(windows))]
 fn empty_recycle_bin() -> (CleanStatus, u64) {
-    (
-        CleanStatus::Failed {
-            error: "Recycle Bin is only supported on Windows".to_owned(),
+    let before = recycle_bin_bytes();
+    let done = std::process::Command::new("gio")
+        .args(["trash", "--empty"])
+        .status()
+        .is_ok_and(|status| status.success());
+    let freed = before.saturating_sub(recycle_bin_bytes());
+    if done || freed > 0 {
+        return (CleanStatus::Emptied, freed);
+    }
+    let error = "The trash could not be emptied; something in it may be in use".to_owned();
+    (CleanStatus::Failed { error }, 0)
+}
+
+/// Packages and old logs belong to the system. Its own tools remove them, and
+/// the desktop asks for the password of an administrator before.
+#[cfg(not(windows))]
+fn clean_by_system(plan: &CleanPlan, now: i64) -> CleanReport {
+    let command: &[&str] = match plan.target {
+        CleanTarget::WindowsUpdateCache => &["apt-get", "clean"],
+        _ => &["journalctl", "--rotate", "--vacuum-time=7d"],
+    };
+    let size = || measure(&ProcessEnv, plan.target, now + 1000).bytes;
+    let before = size();
+    let status = match std::process::Command::new("pkexec").args(command).status() {
+        Ok(status) if status.success() => CleanStatus::Emptied,
+        Ok(status) if matches!(status.code(), Some(126 | 127)) => CleanStatus::Failed {
+            error: "The password of an administrator was not given, so nothing changed".to_owned(),
         },
-        0,
-    )
+        Ok(status) => CleanStatus::Failed {
+            error: format!("{} failed ({status})", command[0]),
+        },
+        Err(error) => CleanStatus::Failed {
+            error: error.to_string(),
+        },
+    };
+    let freed_bytes = match status {
+        CleanStatus::Failed { .. } => 0,
+        _ => before.saturating_sub(size()),
+    };
+    CleanReport {
+        plan_id: plan.plan_id.clone(),
+        target: plan.target,
+        freed_bytes,
+        receipts: vec![CleanReceipt {
+            path: plan.target.label().to_owned(),
+            size_bytes: freed_bytes,
+            status,
+            restore_id: None,
+        }],
+        finished_at_ms: now,
+    }
 }
 
 /// Environment with fixed variables, for tests.
 pub struct FixedEnv(pub Vec<(String, String)>);
+
+impl FixedEnv {
+    /// Where nothing is but this folder for temporary files.
+    pub fn temporary(folder: &Path) -> Self {
+        let folder = folder.to_string_lossy().to_string();
+        let names = if cfg!(windows) {
+            &["TEMP"][..]
+        } else {
+            &["TMPDIR", "HOME"]
+        };
+        Self(
+            names
+                .iter()
+                .map(|name| ((*name).to_owned(), folder.clone()))
+                .collect(),
+        )
+    }
+}
 
 impl Env for FixedEnv {
     fn var(&self, name: &str) -> Option<String> {
@@ -371,9 +462,9 @@ mod tests {
         std::fs::write(&old, b"old").unwrap();
         std::fs::write(&recent, b"recent").unwrap();
 
-        let env = FixedEnv(vec![("TEMP".into(), root.to_string_lossy().to_string())]);
+        let env = FixedEnv::temporary(&root);
         // Pretend "now" is two hours after the files were written.
-        let now = now_ms() + MIN_AGE.as_millis() as i64;
+        let now = now_ms() + paths::min_age(CleanTarget::UserTemp).as_millis() as i64;
         let dry_run = plan(&env, CleanTarget::UserTemp, now);
 
         let planned: Vec<_> = dry_run.files.iter().map(|f| f.path.as_str()).collect();
@@ -413,11 +504,11 @@ mod tests {
         let file = root.join("junk.log");
         std::fs::write(&file, b"junk").unwrap();
 
-        let env = FixedEnv(vec![("TEMP".into(), root.to_string_lossy().to_string())]);
+        let env = FixedEnv::temporary(&root);
         let dry_run = plan(
             &env,
             CleanTarget::UserTemp,
-            now_ms() + MIN_AGE.as_millis() as i64,
+            now_ms() + paths::min_age(CleanTarget::UserTemp).as_millis() as i64,
         );
         assert_eq!(dry_run.files.len(), 1);
 

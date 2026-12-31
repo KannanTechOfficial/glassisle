@@ -112,6 +112,7 @@ const SAME: &[(char, char)] = &[
     ('\u{EB5E}', '\u{EE59}'),  // wifi_off
     ('\u{EC0A}', '\u{E75A}'),  // leaf_one
     ('\u{EC15}', '\u{F26C}'),  // cast
+    ('\u{EC32}', '\u{F3C4}'),  // drink_coffee
     ('\u{EC4A}', '\u{ED9B}'),  // top_speed
     ('\u{EC4F}', '\u{E854}'),  // music_note_2
     ('\u{ED1A}', '\u{E5F5}'),  // eye_off

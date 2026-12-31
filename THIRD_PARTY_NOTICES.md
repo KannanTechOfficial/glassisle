@@ -1,7 +1,7 @@
 # Third-party notices
 
 This file lists third-party projects whose code, configuration shape, or
-assets are used by or adapted into Windows All-in-One Utility. It is kept in
+assets are used by or adapted into GlassIsle. It is kept in
 sync manually for the reference configuration and generated in CI for the
 full Rust dependency inventory (see `scripts/`).
 
@@ -163,15 +163,19 @@ SOFTWARE.
 - Usage in this project: the icons of the bar on Linux. The font is part of the
   program there. On Windows the icons are those of Windows itself.
 
-## Libraries of the bar on Linux
+## Libraries on Linux
 
-The bar on Linux is built with these Rust libraries, among others. Each is used
+The bar and the overlay of the utility window on Linux are built with these Rust
+libraries, among others. Each is used
 unchanged, and their full license texts come with their sources on crates.io.
 
-- smithay-client-toolkit, wayland-client and wayland-protocols-plasma
+- smithay-client-toolkit, wayland-client, wayland-protocols and
+  wayland-protocols-plasma
   (https://github.com/smithay): MIT
 - tiny-skia (https://github.com/linebender/tiny-skia): BSD-3-Clause
 - resvg (https://github.com/linebender/resvg): Apache-2.0 or MIT
+- AccessKit (https://github.com/AccessKit/accesskit): MIT or Apache-2.0
 - cosmic-text (https://github.com/pop-os/cosmic-text): MIT or Apache-2.0
 - image (https://github.com/image-rs/image): MIT or Apache-2.0
+- zbus (https://github.com/z-galaxy/zbus): MIT
 - rustix (https://github.com/bytecodealliance/rustix): Apache-2.0 or MIT

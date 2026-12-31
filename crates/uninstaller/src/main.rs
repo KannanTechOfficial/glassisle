@@ -1,7 +1,7 @@
 // Copyright 2026 Tahsan Ahmed Rafat and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Utility Uninstaller: removes the copy of Windows All-in-One Utility it lies
+//! Utility Uninstaller: removes the copy of GlassIsle it lies
 //! next to, installed or portable, and nothing else. See
 //! docs/utility-uninstaller.md.
 //!
@@ -9,23 +9,40 @@
 //! from a new folder in the temp folder, and that one does the work.
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
-#![cfg(windows)]
 
+#[cfg(windows)]
 mod dialog;
+#[cfg(windows)]
 mod rules;
+#[cfg(windows)]
 mod steps;
+#[cfg(windows)]
 mod system;
 
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::sync::mpsc::channel;
 
+#[cfg(windows)]
 use dialog::{Answer, Icon};
+#[cfg(windows)]
 use rules::{APP_EXE, UNINSTALLER_EXE};
 
+#[cfg(windows)]
 const FROM: &str = "--from";
+#[cfg(windows)]
 const WAIT: &str = "--wait-pid";
+#[cfg(windows)]
 const SILENT: &str = "/S";
 
+/// Elsewhere the package manager removes the app, or whoever put it there.
+#[cfg(not(windows))]
+fn main() {
+    println!("Remove GlassIsle with your package manager, for example: sudo apt remove glassisle");
+}
+
+#[cfg(windows)]
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let after = |name: &str| {
@@ -58,6 +75,7 @@ fn main() {
     std::process::exit(i32::from(!done));
 }
 
+#[cfg(windows)]
 fn own_folder() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()?
@@ -66,6 +84,7 @@ fn own_folder() -> Option<PathBuf> {
 }
 
 /// A folder of our own that nobody else could have put anything in.
+#[cfg(windows)]
 fn start_copy(folder: &Path, silent: bool) -> bool {
     let since = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -94,12 +113,14 @@ fn start_copy(folder: &Path, silent: bool) -> bool {
     command.spawn().is_ok()
 }
 
+#[cfg(windows)]
 const TEMP_NAME: &str = "utility-uninstall-";
 
 /// Removes the copies that earlier runs have left in the temp folder. A program
 /// can't delete itself while it runs, and the ways around that are those of
 /// malware, so the last copy stays there until the next run or until Windows
 /// cleans the folder.
+#[cfg(windows)]
 fn clean_up(temp: &Path) {
     let ours = |name: &str| {
         name.strip_prefix(TEMP_NAME).is_some_and(|rest| {
@@ -121,6 +142,7 @@ fn clean_up(temp: &Path) {
 }
 
 /// True if it is gone.
+#[cfg(windows)]
 fn uninstall(folder: &Path, silent: bool) -> bool {
     let app = folder.join(APP_EXE);
     let icon = Icon::of(&app);

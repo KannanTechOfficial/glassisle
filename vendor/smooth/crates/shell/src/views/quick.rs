@@ -142,7 +142,12 @@ fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: 
     ui.p.fill(r, 15.0, if lit { c.accent } else { c.card });
     ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.on_accent } else { c.text });
     ui.center(label, rect(r.x + 3.0, r.bottom() - 25.0, r.w - 6.0, 16.0), 10.8, 400, if lit { c.on_accent } else { c.dim });
+    // GlassIsle: with the other button, what of a new screenshot is copied.
+    let shot = cfg!(not(windows)) && matches!(&act, Act::Url(u) if u == "ms-screenclip:");
     let s = ui.spot(r, label, 15.0, act);
+    if shot {
+        s.alt = Act::Open(What::Menu(Menu::Shots));
+    }
     if let Some(v) = on {
         s.role = Role::Toggle(v);
     }
@@ -254,6 +259,15 @@ fn main(ui: &mut Ui, mut a: Rect) {
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
+    #[cfg(not(windows))]
+    {
+        let r = foot.cut_right(36.0);
+        if st.awake {
+            ui.p.fill(r.center(32.0, 32.0), 16.0, c.accent.alpha(0.24));
+        }
+        let label = if st.awake { tr("Let it sleep") } else { tr("Stay awake") };
+        ui.icon_button(r, g::CUP, label, Act::Awake).tip = Some(label.into());
+    }
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
         foot.cut_left(6.0);
@@ -267,13 +281,13 @@ fn main(ui: &mut Ui, mut a: Rect) {
 }
 
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
     let tiles: [(char, &str, Option<bool>, Act); 8] = [
         (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
         (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
-        (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
-            let dark = c.dark;
+        (g::BRUSH, if st.dark() { tr("Dark") } else { tr("Light") }, Some(st.dark()), {
+            let dark = st.dark();
             Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
         }),
         (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
@@ -475,7 +489,9 @@ fn power(ui: &mut Ui, mut a: Rect) {
         ui.segments(a.cut_top(40.0), &items);
         a.cut_top(12.0);
     }
-    ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+    if cfg!(windows) || !st.plans.is_empty() {
+        ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+    }
     for p in &st.plans {
         let r = a.cut_top(42.0).inset(0.0, 2.0);
         choice(ui, r, &p.name, p.active, Act::Plan(p.id));

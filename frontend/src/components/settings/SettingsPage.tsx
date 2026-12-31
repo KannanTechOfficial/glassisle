@@ -15,7 +15,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { useHighlights } from '../../stores/highlights';
 import { NewSpot } from '../ui/NewMark';
 import { Credits } from './Credits';
-import { APP_NAME, STORE } from '../../lib/edition';
+import { APP_NAME, LINUX, STORE } from '../../lib/edition';
 
 const THEMES: { id: ThemeName; label: string }[] = [
   { id: 'midnight', label: 'Neon mint' },
@@ -302,7 +302,7 @@ export function SettingsPage() {
         <HighlightRow />
       </Section>
 
-      {!STORE && <Section title="Administrator">
+      {!STORE && !LINUX && <Section title="Administrator">
         <Row
           title="Elevation"
           description={
@@ -343,7 +343,7 @@ export function SettingsPage() {
             <span />
           </Row>
         ) : (
-          <UninstallRow />
+          !LINUX && <UninstallRow />
         )}
       </Section>
 

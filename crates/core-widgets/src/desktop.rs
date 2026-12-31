@@ -154,13 +154,23 @@ impl Desktop {
 
     /// Whether `pid` runs the program of this app, and not an older copy.
     fn is_current(&self, pid: u32) -> bool {
-        imp::program_of(pid).is_some_and(|path| same(&path, &self.program))
+        // On Linux the program puts a copy of itself where the session finds it.
+        imp::program_of(pid).is_some_and(|path| {
+            same(&path, &self.program)
+                || cfg!(not(windows)) && path.file_name() == Some(crate::PROGRAM.as_ref())
+        })
     }
 
     /// It writes this file before it hides the taskbar and deletes it once the
     /// taskbar is back.
     fn taskbar_hidden(&self) -> bool {
-        self.data.join("taskbar.txt").exists()
+        self.data
+            .join(if cfg!(windows) {
+                "taskbar.txt"
+            } else {
+                "kde-before/before.json"
+            })
+            .exists()
     }
 
     pub fn status(&self) -> Status {
@@ -278,6 +288,17 @@ impl Desktop {
             options::set_aside(&settings)?;
             options::skip_welcome(&settings)?;
         }
+        if cfg!(not(windows)) && mode == Mode::Full {
+            // It sets up its service, which starts it, and then ends.
+            let done = self.run(&["--replace-kde"])?.wait(millis(DESKTOP_TIME));
+            let up = wait_until(START_TIME, || self.running().is_some());
+            return match done {
+                Some(0) if up => Ok(()),
+                _ => Err(desktop_error(
+                    "the widgets couldn't take the place of the panels",
+                )),
+            };
+        }
         let switches: &[&str] = match mode {
             Mode::Trial => &["--try"],
             Mode::Full => &[],
@@ -351,6 +372,10 @@ impl Desktop {
 
     /// Has Windows start them at sign-in, unless the user said no to that.
     fn come_back(&self) -> Result<(), WidgetError> {
+        // Taking the place of the panels has set it up already.
+        if cfg!(not(windows)) {
+            return Ok(());
+        }
         let removed = self.data.join(SET_UP_NOTE).exists();
         match entry() {
             Some(false) => Ok(()),
@@ -361,7 +386,7 @@ impl Desktop {
 
     /// Entries from before 1.5.2 start the widgets whether they were on or not.
     fn update_entry(&self) -> Result<(), WidgetError> {
-        if core_model::STORE {
+        if core_model::STORE || cfg!(not(windows)) {
             return Ok(());
         }
         let startup = StartupManager::new();
@@ -404,6 +429,10 @@ impl Desktop {
     /// widgets are started from here as soon as there is a desktop. The entry
     /// stays; the program does nothing when it is there already.
     pub fn come_up(&self) -> Result<bool, WidgetError> {
+        // The service of the session does it there.
+        if cfg!(not(windows)) {
+            return Ok(false);
+        }
         let wanted = || self.comes_back(entry());
         if !wanted() || support() == Support::None {
             return Ok(false);
@@ -449,6 +478,13 @@ impl Desktop {
 
     /// Ends them and makes sure the Windows taskbar is back.
     pub fn stop(&self) -> Result<(), WidgetError> {
+        if cfg!(not(windows)) && self.taskbar_hidden() {
+            // This ends the service, too.
+            self.run(&["--restore-kde"])?.wait(millis(DESKTOP_TIME));
+            if self.taskbar_hidden() {
+                return Err(desktop_error("the panels of Plasma didn't come back"));
+            }
+        }
         if self.running().is_some() {
             self.run(&["--quit"])?.wait(millis(QUIT_TIME));
             if !wait_until(QUIT_TIME, || self.running().is_none()) {
@@ -559,6 +595,19 @@ impl Desktop {
     /// Whether Windows starts them at sign-in, if they were on. Turning it off keeps the entry
     /// and only marks it disabled, as Task Manager does.
     pub fn set_start_with_windows(&self, on: bool) -> Result<(), WidgetError> {
+        #[cfg(not(windows))]
+        return match (imp::starts(), on) {
+            (None, false) => Ok(()),
+            (None, true) => Err(desktop_error("turn the widgets on first")),
+            _ if imp::set_starts(on) => Ok(()),
+            _ => Err(desktop_error("systemd didn't take the change")),
+        };
+        #[cfg(windows)]
+        self.set_entry(on)
+    }
+
+    #[cfg(windows)]
+    fn set_entry(&self, on: bool) -> Result<(), WidgetError> {
         let result = if on {
             self.check()?;
             // They come back if they were on. Without the note they would come
@@ -665,6 +714,14 @@ fn awake_of(here: &[String], off: &[String]) -> Vec<String> {
 /// Whether Windows starts them at sign-in. `None`: there is no entry, or in the
 /// edition of the Microsoft Store nobody has said no to it.
 fn entry() -> Option<bool> {
+    #[cfg(not(windows))]
+    return imp::starts();
+    #[cfg(windows)]
+    entry_of_windows()
+}
+
+#[cfg(windows)]
+fn entry_of_windows() -> Option<bool> {
     if core_model::STORE {
         package::starts(package::WIDGETS)
     } else {
@@ -800,21 +857,70 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
 
     use super::Mode;
 
+    const NAME: &str = "io.github.kannantechofficial.GlassIsle";
+    const SERVICE: &str = "glassisle.service";
+
+    /// Where programs keep what belongs to the user.
     pub fn local_app_data() -> Option<PathBuf> {
-        None
+        let set = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+        set.filter(|folder| folder.is_absolute())
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
     }
     pub fn forget_installation() {}
+    /// The service starts the bar after the desktop, so there is nothing to wait for.
     pub fn has_taskbar() -> bool {
-        false
+        true
     }
+    /// It has a name on the bus of the session for as long as it runs.
     pub fn running(_data: &Path) -> Option<(u32, Mode)> {
-        None
+        let output = Command::new("busctl")
+            .args([
+                "--user",
+                "--timeout=3",
+                "call",
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "GetConnectionUnixProcessID",
+                "s",
+                NAME,
+            ])
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let pid: u32 = text.trim().strip_prefix("u ")?.parse().ok()?;
+        let line = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let in_place = line
+            .split(|byte| *byte == 0)
+            .any(|arg| arg == b"--in-place");
+        Some((pid, if in_place { Mode::Full } else { Mode::Trial }))
     }
-    pub fn program_of(_pid: u32) -> Option<PathBuf> {
-        None
+    pub fn program_of(pid: u32) -> Option<PathBuf> {
+        let path = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+        // So it is called once an update has put another file there.
+        let text = path.to_string_lossy();
+        Some(PathBuf::from(text.trim_end_matches(" (deleted)")))
+    }
+    fn systemctl(args: &[&str]) -> bool {
+        Command::new("systemctl")
+            .args(["--user", "--quiet"])
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+    /// Whether it starts at sign-in; `None` where it was never set up.
+    pub fn starts() -> Option<bool> {
+        systemctl(&["cat", SERVICE]).then(|| systemctl(&["is-enabled", SERVICE]))
+    }
+    pub fn set_starts(on: bool) -> bool {
+        systemctl(&[if on { "enable" } else { "disable" }, SERVICE])
     }
 }
 

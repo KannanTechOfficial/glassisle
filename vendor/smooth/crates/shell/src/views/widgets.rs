@@ -15,6 +15,8 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+/// On Linux also how loud it is.
+const LOUD: f32 = if cfg!(windows) { 0.0 } else { 38.0 };
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -25,7 +27,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
-            let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
+            let keys = preview_player(st, id).map_or(0.0, |_| TRANSPORT) + preview_sound(st, id).map_or(0.0, |_| LOUD);
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
@@ -543,6 +545,13 @@ fn screen(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+/// Whose sound can be made louder below the pictures: that of the player, or of whatever else is heard from this app.
+fn preview_sound<'a>(st: &'a State, id: &'a str) -> Option<&'a str> {
+    if cfg!(windows) {
+        return None;
+    }
+    preview_player(st, id).map(|p| p.app.as_str()).or_else(|| super::notch::sound_of(st, id).map(|_| id))
+}
 /// A preview represents the whole app. Never guess between two sessions or use the current player as a fallback.
 fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
     if !st.cfg.home.media || st.players.is_empty() {
@@ -560,18 +569,31 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let list = st.windows_on(id, ui.ctx.monitor);
     let mut area = ui.p.area();
     let player = preview_player(st, id);
+    if let Some(app) = preview_sound(st, id) {
+        let row = area.cut_bottom(LOUD).offset(0.0, -14.0);
+        super::notch::loud(ui, row.center((row.w - 40.0).min(320.0), 26.0), app, music_color(st));
+    }
     if let Some(p) = player {
         let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
         let cmd = |b| Cmd::Preview(p.key, b);
         let toggle = if p.playing { Button::Pause } else { Button::Play };
         super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
+        // A single video has nothing before or after it, but it can be wound.
+        for (n, sign, there, x) in [(-10, "−", p.can_prev, -48.0), (10, "+", p.can_next, 48.0)] {
+            if p.can_skip && !there {
+                let r = keys.center(38.0, 32.0).offset(x, 0.0);
+                ui.center(&format!("{sign}10"), r, 13.0, 600, c.text);
+                ui.spot(r, &format!("{sign}{}", tr("10 s")), 16.0, Act::Media(cmd(Button::Skip(n))));
+            }
+        }
     }
     let rows = list.len().div_ceil(4).max(1);
     let step = ((area.h - 20.0) / rows as f32).min(176.0);
     for (n, w) in list.iter().enumerate() {
         let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
         let on = w.hwnd == st.active;
-        if on {
+        // On Linux the pictures lie on the panel itself, without a box in a box.
+        if on && cfg!(windows) {
             ui.p.fill(r, 15.0, c.accent.alpha(0.18));
         }
         ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
@@ -585,12 +607,15 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     if closes {
         ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));
     }
-    ui.text(&w.title, h, 12.0, 400, ui.c.text);
+    let on = cfg!(not(windows)) && w.hwnd == ui.st.active;
+    ui.text(&w.title, h, 12.0, if on { 600 } else { 400 }, ui.c.text);
     let shot = rect(r.x + 8.0, r.y + 34.0, r.w - 16.0, r.h - 42.0);
     if shot.h <= 0.0 {
         return;
     }
-    ui.p.fill(shot, 9.0, ui.c.card);
+    if cfg!(windows) {
+        ui.p.fill(shot, 9.0, ui.c.card);
+    }
     if !w.minimized {
         ui.out.thumbs.push((w.hwnd, shot));
     } else if let Some(id) = ui.st.owner.get(&w.hwnd) {
@@ -796,7 +821,7 @@ mod tests {
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {
-            st.players.push(Player { key, app: app.into(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false });
+            st.players.push(Player { key, app: app.into(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false, can_skip: false });
         }
         st
     }
@@ -848,7 +873,7 @@ mod tests {
         let what = What::Windows("Player".into());
         let height = size(&st, ctx, &what).1;
         st.cfg.home.media = false;
-        assert_eq!(height, size(&st, ctx, &what).1 + TRANSPORT);
+        assert_eq!(height, size(&st, ctx, &what).1 + TRANSPORT + LOUD);
         st.cfg.home.media = true;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);

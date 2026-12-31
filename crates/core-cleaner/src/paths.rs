@@ -56,6 +56,10 @@ fn chromium_caches(user_data: PathBuf) -> Vec<PathBuf> {
 /// returned; nothing outside these roots can ever be planned.
 pub fn roots_for(env: &dyn Env, target: super::CleanTarget) -> Vec<PathBuf> {
     use super::CleanTarget as T;
+    // A test may ask for the folders of Windows on Linux, too.
+    if cfg!(not(windows)) && env.var("LOCALAPPDATA").is_none() {
+        return linux_roots(env, target);
+    }
     let local = env.var("LOCALAPPDATA").map(PathBuf::from);
     let roaming = env.var("APPDATA").map(PathBuf::from);
     let windir = PathBuf::from(
@@ -149,10 +153,171 @@ pub fn roots_for(env: &dyn Env, target: super::CleanTarget) -> Vec<PathBuf> {
     roots.into_iter().filter(|root| root.is_dir()).collect()
 }
 
+/// The same on Linux. Caches are in `~/.cache`; some programs keep theirs next
+/// to their settings.
+fn linux_roots(env: &dyn Env, target: super::CleanTarget) -> Vec<PathBuf> {
+    use super::CleanTarget as T;
+    let Some(home) = env
+        .var("HOME")
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())
+    else {
+        return Vec::new();
+    };
+    let folder = |name: &str, usual: &str| {
+        env.var(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| home.join(usual))
+    };
+    let cache = folder("XDG_CACHE_HOME", ".cache");
+    let config = folder("XDG_CONFIG_HOME", ".config");
+    // Files that can be made again at any time, never cookies or history.
+    let chromium = |name: &str| {
+        let mut roots = Vec::new();
+        for profile in chromium_profiles(&cache.join(name)) {
+            roots.extend(["Cache", "Code Cache"].map(|part| profile.join(part)));
+        }
+        for profile in chromium_profiles(&config.join(name)) {
+            roots.extend(
+                [
+                    "GPUCache",
+                    "DawnGraphiteCache",
+                    "DawnWebGPUCache",
+                    "Service Worker/CacheStorage",
+                ]
+                .map(|part| profile.join(part)),
+            );
+        }
+        let shared = ["ShaderCache", "GrShaderCache", "GraphiteDawnCache"];
+        roots.extend(shared.map(|part| config.join(name).join(part)));
+        roots
+    };
+    let roots: Vec<PathBuf> = match target {
+        // One of one's own only inside of those that everybody knows to be
+        // temporary.
+        T::UserTemp => match env.var("TMPDIR").map(PathBuf::from) {
+            Some(own)
+                if ["/tmp/", "/var/tmp/"]
+                    .iter()
+                    .any(|all| own.starts_with(all))
+                    && own.components().count() > 2 =>
+            {
+                vec![own]
+            }
+            _ => vec![PathBuf::from("/tmp"), PathBuf::from("/var/tmp")],
+        },
+        // What Linux does not have.
+        T::WindowsTemp | T::Prefetch | T::DeliveryOptimization => Vec::new(),
+        T::RecycleBin => Vec::new(), // handled by the file system library
+        T::ThumbnailCache => vec![cache.join("thumbnails")],
+        T::ChromeCache => ["google-chrome", "chromium"]
+            .iter()
+            .flat_map(|name| chromium(name))
+            .collect(),
+        T::EdgeCache => chromium("microsoft-edge"),
+        T::BraveCache => chromium("BraveSoftware/Brave-Browser"),
+        T::OperaCache => vec![cache.join("opera/Cache"), cache.join("opera/Default/Cache")],
+        T::FirefoxCache => [
+            cache.join("mozilla/firefox"),
+            home.join("snap/firefox/common/.cache/mozilla/firefox"),
+            home.join(".var/app/org.mozilla.firefox/cache/mozilla/firefox"),
+        ]
+        .into_iter()
+        .filter_map(|profiles| std::fs::read_dir(profiles).ok())
+        .flat_map(|read| {
+            read.flatten()
+                .map(|entry| entry.path().join("cache2"))
+                .collect::<Vec<_>>()
+        })
+        .collect(),
+        T::ShaderCache => vec![
+            cache.join("mesa_shader_cache"),
+            cache.join("mesa_shader_cache_db"),
+            cache.join("nvidia/GLCache"),
+            cache.join("radv_builtin_shaders64"),
+            home.join(".nv/GLCache"),
+        ],
+        T::CrashDumps => vec![PathBuf::from("/var/crash"), cache.join("drkonqi")],
+        T::WindowsUpdateCache => vec![PathBuf::from("/var/cache/apt/archives")],
+        T::WindowsLogs => vec![PathBuf::from("/var/log/journal")],
+        T::AppCaches => {
+            let mut roots = Vec::new();
+            for app in [
+                "discord",
+                "Code",
+                "Slack",
+                "teams-for-linux",
+                "Microsoft/Microsoft Teams",
+            ] {
+                roots.extend(
+                    ["Cache", "Code Cache", "GPUCache"].map(|part| config.join(app).join(part)),
+                );
+            }
+            roots.push(config.join("Code/CachedData"));
+            roots.push(cache.join("spotify/Data"));
+            roots
+        }
+        T::DevCaches => vec![
+            home.join(".npm/_cacache"),
+            cache.join("pip"),
+            home.join(".local/share/NuGet/v3-cache"),
+            cache.join("yarn"),
+            cache.join("node-gyp"),
+            cache.join("go-build"),
+        ],
+    };
+    roots.into_iter().filter(|root| root.is_dir()).collect()
+}
+
+/// How long a file must not have been touched before it can go. The folders
+/// for temporary files are shared by everything that runs, so there it is days.
+pub fn min_age(target: super::CleanTarget) -> std::time::Duration {
+    const DAY: u64 = 24 * 60 * 60;
+    match target {
+        super::CleanTarget::UserTemp if cfg!(not(windows)) => {
+            std::time::Duration::from_secs(3 * DAY)
+        }
+        super::CleanTarget::WindowsLogs if cfg!(not(windows)) => {
+            std::time::Duration::from_secs(7 * DAY)
+        }
+        _ => super::MIN_AGE,
+    }
+}
+
+/// Whether this user may take the file away at all: it is an ordinary file and
+/// their own. Sockets and pipes belong to programs that run.
+#[cfg(not(windows))]
+pub fn is_own(target: super::CleanTarget, meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // The system empties these itself, after asking for the password.
+    if target.by_system() {
+        return meta.is_file();
+    }
+    static USER: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    let user = USER.get_or_init(|| std::fs::metadata("/proc/self").ok().map(|own| own.uid()));
+    meta.is_file() && *user == Some(meta.uid())
+}
+
+#[cfg(windows)]
+pub fn is_own(_target: super::CleanTarget, _meta: &std::fs::Metadata) -> bool {
+    true
+}
+
 /// Extra per-file filter: some roots hold files that must stay (only the
 /// listed kinds are cleanable there).
 pub fn file_allowed(target: super::CleanTarget, file_name: &str) -> bool {
     let lower = file_name.to_ascii_lowercase();
+    if cfg!(all(not(windows), not(test))) {
+        return match target {
+            super::CleanTarget::WindowsUpdateCache => lower.ends_with(".deb"),
+            // The journal that is being written has no `@` in its name.
+            super::CleanTarget::WindowsLogs => lower.contains('@') && lower.ends_with(".journal"),
+            // Locks say that somebody works in the folder.
+            super::CleanTarget::UserTemp => !lower.ends_with(".lock") && !lower.ends_with("-lock"),
+            _ => true,
+        };
+    }
     match target {
         // The Explorer folder also holds non-cache state.
         super::CleanTarget::ThumbnailCache => {
@@ -197,7 +362,7 @@ pub fn normalize(path: &Path) -> Result<PathBuf, Reject> {
     for component in path.components() {
         match component {
             Component::Prefix(prefix) => out.push(prefix.as_os_str()),
-            Component::RootDir => out.push("\\"),
+            Component::RootDir => out.push(component),
             Component::CurDir => {}
             Component::ParentDir => return Err(Reject::ParentTraversal),
             Component::Normal(part) => out.push(part),
@@ -209,6 +374,10 @@ pub fn normalize(path: &Path) -> Result<PathBuf, Reject> {
 /// Returns true when `path` equals `root` or is below it, component-wise.
 /// Case-insensitive, as Windows paths are.
 pub fn is_within(path: &Path, root: &Path) -> bool {
+    // Names on Linux differ by case, and a backslash is an ordinary letter.
+    if cfg!(not(windows)) && root.has_root() {
+        return path.starts_with(root);
+    }
     let normalize_case = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
     let path = normalize_case(path);
     let root = normalize_case(root);
@@ -218,7 +387,6 @@ pub fn is_within(path: &Path, root: &Path) -> bool {
 
 /// Checks that no component of `path` (between `root` and the leaf) is a
 /// reparse point (symlink, junction, mount point).
-#[cfg(windows)]
 pub fn has_reparse_point(root: &Path, path: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(root) else {
         return true;
@@ -233,7 +401,6 @@ pub fn has_reparse_point(root: &Path, path: &Path) -> bool {
     false
 }
 
-#[cfg(windows)]
 fn is_reparse_point(path: &Path) -> bool {
     std::fs::symlink_metadata(path)
         .map(|meta| is_marked(&meta))
@@ -251,13 +418,6 @@ pub fn is_marked(meta: &std::fs::Metadata) -> bool {
 #[cfg(not(windows))]
 pub fn is_marked(meta: &std::fs::Metadata) -> bool {
     meta.file_type().is_symlink()
-}
-
-#[cfg(not(windows))]
-pub fn has_reparse_point(_root: &Path, path: &Path) -> bool {
-    std::fs::symlink_metadata(path)
-        .map(|m| m.file_type().is_symlink())
-        .unwrap_or(false)
 }
 
 /// Full structural check: allowlisted, no traversal, no reparse point.
@@ -278,6 +438,9 @@ pub fn validate(root: &Path, path: &Path) -> Result<PathBuf, Reject> {
     let normalized = normalize(path)?;
     if !is_within(&normalized, root) {
         return Err(Reject::OutsideAllowlist);
+    }
+    if normalized.has_root() && has_reparse_point(root, &normalized) {
+        return Err(Reject::ReparsePoint);
     }
     Ok(normalized)
 }
@@ -309,6 +472,7 @@ mod tests {
         assert!(file_allowed(CleanTarget::UserTemp, "anything.bin"));
     }
 
+    #[cfg(windows)]
     #[test]
     fn chromium_roots_never_include_profile_data() {
         let base = std::env::temp_dir().join(format!("aio-chrome-{}", std::process::id()));
@@ -336,6 +500,15 @@ mod tests {
         std::fs::remove_dir_all(base).unwrap();
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn paths_of_linux_are_put_in_order() {
+        let of = |path: &str| normalize(Path::new(path));
+        assert_eq!(of("/tmp/../etc"), Err(Reject::ParentTraversal));
+        assert_eq!(of("/tmp/./a.txt").unwrap(), PathBuf::from("/tmp/a.txt"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn normalize_rejects_parent_dir() {
         assert_eq!(
@@ -344,6 +517,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn normalize_drops_cur_dir() {
         assert_eq!(
@@ -377,5 +551,32 @@ mod tests {
         let root = Path::new(r"C:\Temp");
         let path = validate(root, Path::new(r"C:\Temp\sub\a.tmp")).unwrap();
         assert_eq!(path, PathBuf::from(r"C:\Temp\sub\a.tmp"));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn links_and_other_names_are_refused_on_linux() {
+        use super::super::CleanTarget;
+        let base = std::env::temp_dir().join(format!("cleaner-linux-{}", std::process::id()));
+        let root = base.join(".cache/thumbnails");
+        std::fs::create_dir_all(root.join("large")).unwrap();
+        std::fs::write(base.join("photo.jpg"), b"x").unwrap();
+        std::fs::write(root.join("large/a.png"), b"x").unwrap();
+        std::os::unix::fs::symlink(&base, root.join("link")).unwrap();
+        let env = super::super::FixedEnv(vec![("HOME".into(), base.display().to_string())]);
+        assert_eq!(roots_for(&env, CleanTarget::ThumbnailCache), [root.clone()]);
+        assert!(roots_for(&env, CleanTarget::Prefetch).is_empty());
+        let inside = root.join("large/a.png");
+        assert_eq!(validate(&root, &inside), Ok(inside));
+        assert_eq!(
+            validate(&root, &root.join("link/photo.jpg")),
+            Err(Reject::ReparsePoint)
+        );
+        assert_eq!(
+            validate(&root, &base.join("photo.jpg")),
+            Err(Reject::OutsideAllowlist)
+        );
+        assert!(!is_within(&base.join(".Cache/thumbnails/x"), &root));
+        std::fs::remove_dir_all(base).unwrap();
     }
 }

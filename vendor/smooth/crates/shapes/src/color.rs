@@ -257,6 +257,41 @@ impl Palette {
     }
 }
 
+/// Utility: other bodies for the panels than tinted glass. All else is as in `Palette::new`, so every view can use them.
+impl Palette {
+    /// White as paper, or black as a screen that is off: nothing shines through. Only the accent has a colour.
+    pub fn pure(self) -> Self {
+        let (body, ink) = if self.dark { (Color::BLACK, Color::WHITE) } else { (Color::WHITE, Color::BLACK) };
+        self.plain(body, body, ink)
+    }
+    /// In the colour of the wallpaper: deep in the dark, pale in the light.
+    pub fn washed(self, of: Color) -> Self {
+        let (_, k, h) = seen(of);
+        // A grey wallpaper gives grey panels.
+        let k = k.min(0.16);
+        if self.dark {
+            self.plain(as_seen(0.27, k * 0.42, h), as_seen(0.23, k * 0.42, h), Color::WHITE)
+        } else {
+            self.plain(as_seen(0.96, k * 0.28, h), as_seen(0.93, k * 0.38, h), Color::BLACK)
+        }
+    }
+    fn plain(self, top: Color, low: Color, ink: Color) -> Self {
+        let soft = |on_dark: f32, on_light: f32| ink.alpha(if self.dark { on_dark } else { on_light });
+        Self {
+            tint: (top, low),
+            solid: low,
+            // White on white would not be seen.
+            card: soft(0.085, 0.045),
+            well: soft(0.085, 0.06),
+            track: soft(0.15, 0.09),
+            line: soft(0.11, 0.09),
+            rim: soft(0.15, 0.10),
+            raised: if self.dark { Color::WHITE.alpha(0.19) } else { Color::WHITE },
+            ..self
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +349,23 @@ mod tests {
         let (h, ..) = accent(&glow).unwrap().hsl();
         assert!((130.0..180.0).contains(&h), "{h}");
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn pure_is_black_or_white_and_washed_has_the_hue() {
+        for h in (0..360).step_by(20) {
+            let c = vivid(Color::from_hsl(h as f32, 0.9, 0.5));
+            for dark in [true, false] {
+                let p = Palette::new(dark, c, 0.7).pure();
+                assert_eq!(p.tint.0.hex(), if dark { "#000000" } else { "#ffffff" });
+                assert_eq!(p.tint.0.a, 1.0);
+                let w = Palette::new(dark, c, 0.7).washed(c);
+                for p in [p, w] {
+                    assert!(p.text.contrast(p.solid) > 7.0, "hue {h} dark {dark}");
+                    assert!(p.accent.contrast(p.solid) > 3.0, "hue {h} dark {dark}: {}", p.accent.contrast(p.solid));
+                }
+                assert_ne!(w.tint.0.hex(), p.tint.0.hex());
+            }
+        }
     }
     #[test]
     fn text_is_readable_on_every_accent() {

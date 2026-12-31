@@ -36,6 +36,7 @@ pub struct Display {
 }
 
 /// Cut out of `\\?\DISPLAY#ACR0B4D#5&2a8c&0&UID4352#{e6f0...}`.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn key_of(path: &str) -> String {
     path.trim_start_matches(r"\\?\")
         .split("#{")
@@ -54,6 +55,7 @@ pub fn is_key(text: &str) -> bool {
 }
 
 /// `\\.\DISPLAY2` is number 2.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn number_of(device: &str) -> u32 {
     device
         .trim_start_matches(|letter: char| !letter.is_ascii_digit())
@@ -273,9 +275,87 @@ pub fn list() -> Vec<Display> {
     imp::list()
 }
 
+/// What KScreen says of the screens that are on.
 #[cfg(not(windows))]
 pub fn list() -> Vec<Display> {
-    Vec::new()
+    // Without a session it waits for one for ever.
+    if std::env::var_os("WAYLAND_DISPLAY").is_none_or(|name| name.is_empty())
+        && std::env::var_os("DISPLAY").is_none_or(|name| name.is_empty())
+    {
+        return Vec::new();
+    }
+    let Ok(output) = crate::os::hidden_command("timeout")
+        .args(["5", "kscreen-doctor", "-j"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    serde_json::from_slice(&output.stdout)
+        .map(|value| of_kscreen(&value))
+        .unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+fn of_kscreen(value: &serde_json::Value) -> Vec<Display> {
+    let whole = |value: &serde_json::Value| value.as_f64().unwrap_or(0.0).round() as i32;
+    let mut all: Vec<(i64, Display)> = value["outputs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|output| output["connected"] == true && output["enabled"] == true)
+        .map(|output| {
+            let device = output["name"].as_str().unwrap_or_default().to_owned();
+            let mode = output["modes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|mode| mode["id"] == output["currentModeId"]);
+            // Before it is scaled, as Windows counts it for a program that
+            // knows about scales.
+            let (mut width, mut height) = mode.map_or((0, 0), |mode| {
+                (
+                    whole(&mode["size"]["width"]),
+                    whole(&mode["size"]["height"]),
+                )
+            });
+            if matches!(output["rotation"].as_i64(), Some(2 | 8)) {
+                std::mem::swap(&mut width, &mut height);
+            }
+            let scale = output["scale"]
+                .as_f64()
+                .filter(|scale| *scale > 0.0)
+                .unwrap_or(1.0);
+            let (x, y) = (whole(&output["pos"]["x"]), whole(&output["pos"]["y"]));
+            let inside = ["eDP", "LVDS", "DSI"].iter().any(|p| device.starts_with(p));
+            let number = output["id"].as_u64().unwrap_or(0) as u32;
+            let display = Display {
+                key: format!("DISPLAY#{}", device.to_uppercase()),
+                name: if inside {
+                    String::new()
+                } else {
+                    device.clone()
+                },
+                number,
+                adapter: String::new(),
+                primary: false,
+                advanced_color: output["hdr"] == true,
+                x,
+                y,
+                width,
+                height,
+                work: [x, y, width, height],
+                dpi: (96.0 * scale).round() as u32,
+                handle: number as isize,
+                device,
+            };
+            (output["priority"].as_i64().unwrap_or(i64::MAX), display)
+        })
+        .collect();
+    all.sort_by_key(|(priority, display)| (*priority, display.number));
+    if let Some((_, first)) = all.first_mut() {
+        first.primary = true;
+    }
+    all.into_iter().map(|(_, display)| display).collect()
 }
 
 #[cfg(test)]
@@ -310,5 +390,22 @@ mod tests {
                 .first()
                 .is_none_or(|first| first.primary && first.width > 0)
         );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn reads_the_screens_of_kscreen() {
+        let value = serde_json::json!({"outputs": [
+            {"connected": true, "enabled": true, "id": 2, "name": "HDMI-A-1", "priority": 2, "scale": 1.5, "rotation": 2,
+             "currentModeId": "a", "pos": {"x": 1920, "y": 0}, "modes": [{"id": "a", "size": {"width": 3840, "height": 2160}}]},
+            {"connected": true, "enabled": true, "id": 1, "name": "eDP-1", "priority": 1, "scale": 1.0, "rotation": 1,
+             "currentModeId": "1", "pos": {"x": 0, "y": 0}, "modes": [{"id": "1", "size": {"width": 1920, "height": 1080}}]},
+            {"connected": false, "enabled": false, "id": 3, "name": "DP-1"},
+        ]});
+        let all = of_kscreen(&value);
+        assert_eq!(all.len(), 2);
+        assert!(all[0].primary && all[0].name.is_empty() && is_key(&all[0].key));
+        assert_eq!((all[1].width, all[1].height, all[1].dpi), (2160, 3840, 144));
+        assert_eq!((all[1].x, all[1].name.as_str()), (1920, "HDMI-A-1"));
     }
 }

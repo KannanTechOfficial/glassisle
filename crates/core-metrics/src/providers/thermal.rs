@@ -81,13 +81,48 @@ mod windows_impl {
 
 #[cfg(not(windows))]
 mod windows_impl {
-    pub struct Source;
+    use std::path::{Path, PathBuf};
+
+    /// The file with the temperature of the processor.
+    pub struct Source(Option<PathBuf>);
+
+    /// The sensors in processors, the most exact ones first.
+    const SENSORS: [&str; 6] = [
+        "coretemp",
+        "k10temp",
+        "zenpower",
+        "cpu_thermal",
+        "x86_pkg_temp",
+        "acpitz",
+    ];
+
+    fn named(folder: &str, file: &str, value: &str) -> Vec<(usize, PathBuf)> {
+        let Ok(all) = std::fs::read_dir(folder) else {
+            return Vec::new();
+        };
+        all.flatten()
+            .filter_map(|entry| {
+                let name = std::fs::read_to_string(entry.path().join(file)).ok()?;
+                let rank = SENSORS.iter().position(|sensor| *sensor == name.trim())?;
+                let value = entry.path().join(value);
+                celsius(&value).map(|_| (rank, value))
+            })
+            .collect()
+    }
+
+    fn celsius(file: &Path) -> Option<f32> {
+        let value: f32 = std::fs::read_to_string(file).ok()?.trim().parse().ok()?;
+        Some(value / 1000.0).filter(|value| (1.0..=130.0).contains(value))
+    }
+
     impl Source {
         pub fn open() -> Self {
-            Self
+            let mut all = named("/sys/class/hwmon", "name", "temp1_input");
+            all.extend(named("/sys/class/thermal", "type", "temp"));
+            Self(all.into_iter().min().map(|(_, file)| file))
         }
         pub fn read(&self) -> Option<f32> {
-            None
+            celsius(self.0.as_ref()?)
         }
     }
 }
@@ -134,9 +169,11 @@ impl CpuTemperature {
             self.nothing_since = Some(Instant::now());
             self.source = None;
         }
-        Metric::unavailable(
-            "This PC doesn't share its CPU temperature with Windows. Run MSI Afterburner in the background and it shows here",
-        )
+        Metric::unavailable(if cfg!(windows) {
+            "This PC doesn't share its CPU temperature with Windows. Run MSI Afterburner in the background and it shows here"
+        } else {
+            "The kernel found no temperature sensor in the processor"
+        })
     }
 }
 

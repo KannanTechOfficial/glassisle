@@ -8,6 +8,18 @@ use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
+/// Above a dock Start is wide and low, with more in a row and larger icons.
+fn wide(st: &State) -> bool {
+    crate::layout::split(st)
+}
+fn cols(st: &State) -> usize {
+    if wide(st) { 8 } else { COLS }
+}
+/// Recent files next to each other.
+fn files(st: &State) -> usize {
+    if wide(st) { 3 } else { 2 }
+}
+const WIDE: f32 = 980.0;
 pub(crate) const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
 pub(crate) const ROW: f32 = 50.0;
@@ -33,20 +45,25 @@ pub fn used(st: &State, n: usize) -> Vec<String> {
     let there = |id: &&str| (st.app(id).is_some() || id.contains(":\\")) && !st.cfg.bar.hidden_apps.iter().any(|h| h == id);
     st.used.all().filter(there).take(n).map(String::from).collect()
 }
-fn rows_of(n: usize) -> f32 {
-    n.div_ceil(COLS).max(1) as f32
+/// Those of the first row. One or two alone would leave a wide row empty.
+fn lately(st: &State) -> Vec<String> {
+    let all = used(st, cols(st));
+    if wide(st) && all.len() < 3 { vec![] } else { all }
+}
+fn rows_of(st: &State, n: usize) -> f32 {
+    n.div_ceil(cols(st)).max(1) as f32
 }
 /// How high the list is without what is typed: that of a folder, or everything.
 fn high(st: &State) -> f32 {
     if let Some(f) = st.start_folder() {
-        return rows_of(f.apps.len()) * TILE;
+        return rows_of(st, f.apps.len()) * TILE;
     }
     let part = |some: bool, h: f32| if some { HEADING + h } else { 0.0 };
-    part(!used(st, COLS).is_empty(), TILE)
+    part(!lately(st).is_empty(), TILE)
         + HEADING
-        + rows_of(st.start_pins().0.len()) * TILE
-        + part(recent(st) > 0, recent(st).div_ceil(2) as f32 * 48.0)
-        + part(!listed(st).is_empty(), st.all_tiles().0.len().div_ceil(COLS) as f32 * TILE)
+        + rows_of(st, st.start_pins().0.len()) * TILE
+        + part(recent(st) > 0, recent(st).div_ceil(files(st)) as f32 * 48.0)
+        + part(!listed(st).is_empty(), st.all_tiles().0.len().div_ceil(cols(st)) as f32 * TILE)
 }
 const HEADING: f32 = 32.0;
 /// The apps listed below the pins.
@@ -66,15 +83,15 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+        return (if wide(st) { WIDE } else { 800.0f32 }.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
-    let pins = rows_of(st.start_pins().0.len()).min(3.0);
-    let last = if used(st, COLS).is_empty() { 0.0 } else { HEADING + TILE };
-    let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
+    let pins = rows_of(st, st.start_pins().0.len()).min(if wide(st) { 2.0 } else { 3.0 });
+    let last = if lately(st).is_empty() { 0.0 } else { HEADING + TILE };
+    let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(files(st)) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
     let list = last + 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    (if wide(st) { WIDE.min(ctx.w - 24.0) } else { 640.0 }, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -95,10 +112,16 @@ pub fn draw(ui: &mut Ui) {
 
     let me = foot.cut_left(260.0);
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
-    ui.p.fill(pic, 15.0, c.accent);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
-    ui.center(&initial, pic, 13.5, 600, c.on_accent);
+    // Linux: the picture that is set in the system, if there is one.
+    match st.own_face.as_ref().and_then(|f| st.icon(f)) {
+        Some(b) => ui.p.image(&b, pic, 15.0, 1.0),
+        None => {
+            ui.p.fill(pic, 15.0, c.accent);
+            ui.center(&initial, pic, 13.5, 600, c.on_accent);
+        }
+    }
     ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
     ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
@@ -119,13 +142,22 @@ fn recent(st: &State) -> usize {
     }
 }
 
+/// Where the picture of an app is in its tile, and where its name.
+fn icon_at(st: &State, q: Rect) -> Rect {
+    let (s, y) = if wide(st) { (46.0, 8.0) } else { (ICON_SIZE, 12.0) };
+    rect(q.cx() - s / 2.0, q.y + y, s, s)
+}
+fn name_at(st: &State, q: Rect) -> Rect {
+    let air = if wide(st) { 1.0 } else { 5.0 };
+    rect(q.x + air, q.bottom() - 28.0, q.w - 2.0 * air, 20.0)
+}
 pub(crate) fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
     ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
-    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
-    ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+    ui.picture(&IconRef::App(key.into()), icon_at(ui.st, q));
+    ui.center(&name, name_at(ui.st, q), 12.0, 400, ui.c.text);
 }
 
 pub fn body(ui: &mut Ui) {
@@ -137,10 +169,10 @@ pub fn body(ui: &mut Ui) {
     if let Some(f) = st.start_folder() {
         return grid(ui, &mut a, f.id >= AMONG_ALL, Some(f.id));
     }
-    let last = used(st, COLS);
+    let last = lately(st);
     if !last.is_empty() {
         ui.text(tr("Recently used"), a.cut_top(HEADING).inset(6.0, 0.0), 13.0, 600, c.dim);
-        for (id, r) in last.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+        for (id, r) in last.iter().zip(a.cut_top(TILE).columns(cols(st), 0.0)) {
             tile(ui, r, id);
         }
     }
@@ -148,8 +180,8 @@ pub fn body(ui: &mut Ui) {
     grid(ui, &mut a, false, None);
     if recent(st) > 0 {
         ui.text(tr("Recent"), a.cut_top(HEADING).inset(6.0, 0.0), 13.0, 600, c.dim);
-        for row in st.recent[..recent(st)].chunks(2) {
-            for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
+        for row in st.recent[..recent(st)].chunks(files(st)) {
+            for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(files(st), 6.0)) {
                 r = r.inset(2.0, 2.0);
                 ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
                 r.cut_left(8.0);
@@ -224,8 +256,8 @@ pub fn drag_icon(ui: &Ui, tile: &Tile) {
 /// One of the pins, in the grid or on its own while another one is dragged. `with`: what would join it if that was let go now.
 pub fn paint_tile(ui: &Ui, r: Rect, tile: &Tile, with: Option<&str>) {
     let q = r.inset(4.0, 3.0);
-    let icon = rect(q.cx() - ICON_SIZE / 2.0, q.y + 12.0, ICON_SIZE, ICON_SIZE);
-    let name = |t: &str| ui.center(t, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+    let icon = icon_at(ui.st, q);
+    let name = |t: &str| ui.center(t, name_at(ui.st, q), 12.0, 400, ui.c.text);
     match (tile, with) {
         (Tile::App(id), None) => {
             app_icon(ui, icon, id);
@@ -259,8 +291,8 @@ fn grid(ui: &mut Ui, a: &mut Rect, all: bool, folder: Option<u32>) {
     if tiles.is_empty() && folder.is_none() {
         ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, ui.c.faint);
     }
-    for row in tiles.chunks(COLS) {
-        for (i, r) in a.cut_top(TILE).columns(COLS, 0.0).into_iter().enumerate() {
+    for row in tiles.chunks(cols(st)) {
+        for (i, r) in a.cut_top(TILE).columns(cols(st), 0.0).into_iter().enumerate() {
             if ours {
                 ui.out.pin_cells.push(r);
             }

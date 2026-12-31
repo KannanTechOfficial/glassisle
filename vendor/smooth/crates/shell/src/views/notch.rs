@@ -46,12 +46,17 @@ const DOT: f32 = 22.0;
 const ARROW: f32 = 11.0;
 /// Of a card.
 const PAD: f32 = 12.0;
-const HEAD: f32 = 24.0;
-const WIDE: f32 = 560.0;
+/// Linux: everything that can be clicked in an open one is larger.
+const BIG: bool = cfg!(not(windows));
+const fn big(small: f32, large: f32) -> f32 {
+    if BIG { large } else { small }
+}
+const HEAD: f32 = big(24.0, 32.0);
+const WIDE: f32 = big(560.0, 592.0);
 const CARD: f32 = 344.0;
-const DAY: f32 = 104.0;
+const DAY: f32 = big(104.0, 118.0);
 /// Utility: the row for how loud the song is, and how much wider its card is with it.
-const LOUD: f32 = 26.0;
+const LOUD: f32 = big(26.0, 30.0);
 /// How many of a kind a card lists.
 const ROWS: usize = 3;
 const ROW: f32 = 44.0;
@@ -1050,8 +1055,8 @@ fn ringing(ui: &mut Ui) {
 /// The row at the top of an open one: what else goes on, and the way to the settings.
 fn head(ui: &mut Ui, mut a: Rect, open: Tab) {
     let (st, c) = (ui.st, ui.c);
-    let set = a.cut_right(26.0);
-    ui.p.icon(g::SETTINGS, set, 13.0, c.dim);
+    let set = a.cut_right(big(26.0, 34.0));
+    ui.p.icon(g::SETTINGS, set, big(13.0, 18.0), c.dim);
     ui.spot(set, tr("Settings"), 9.0, Act::Open(What::Settings(Page::Notch)));
     let mut tabs: Vec<Tab> = st.notch.places.tabs(open.activity()).into_iter().filter(|t| *t != Activity::Events).map(Tab::One).collect();
     if !tabs.contains(&open) && open != Tab::Day && open != Tab::Notes && open != Tab::One(Activity::Events) {
@@ -1071,16 +1076,17 @@ fn head(ui: &mut Ui, mut a: Rect, open: Tab) {
             Tab::Notes => (g::HISTORY, tr("Earlier")),
             Tab::One(a) => (glyph(a), name(a)),
         };
-        let w = if on && named { ui.p.measure(label, 11.5, 600).ceil().min(150.0) + 36.0 } else { 28.0 };
+        let w = if on && named { ui.p.measure(label, big(11.5, 13.0), 600).ceil().min(150.0) + big(36.0, 44.0) } else { big(28.0, 38.0) };
         let r = a.cut_left(w);
         a.cut_left(4.0);
         if on {
             ui.p.fill(r, r.h / 2.0, c.track);
         }
         if on && named {
-            ui.text(label, rect(r.x + 27.0, r.y, r.w - 34.0, r.h), 11.5, 600, c.text);
+            ui.text(label, rect(r.x + big(27.0, 34.0), r.y, r.w - big(34.0, 42.0), r.h), big(11.5, 13.0), 600, c.text);
         }
-        ui.p.icon(gl, rect(r.x + if on { 7.0 } else { 6.0 }, r.y, 16.0, r.h), 12.5, if on { c.text } else { c.dim });
+        let wide = big(16.0, 20.0);
+        ui.p.icon(gl, rect(if on { r.x + big(7.0, 9.0) } else { r.x + (r.w - wide) / 2.0 }, r.y, wide, r.h), big(12.5, 17.5), if on { c.text } else { c.dim });
         ui.spot(r, label, r.h / 2.0, Act::Notch(Do::Open(t))).role = Role::Radio(on);
     }
 }
@@ -1132,22 +1138,23 @@ fn music(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = track(st) else { return day(ui, a) };
     let tint = tune(st, &c);
-    let r = a.cut_left(328.0 + LOUD);
+    let r = a.cut_left(224.0 + DAY + LOUD);
     a.cut_left(18.0);
     ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.34)), (1.0, tint.alpha(0.10))], true);
     let mut q = r.inset(10.0, 10.0);
-    let pic = q.cut_left(84.0 + LOUD);
+    let pic = q.cut_left(DAY - 20.0 + LOUD);
     picture(ui, &Pic::Cover, pic);
     q.cut_left(13.0);
     let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
-    let w = 18.0;
+    let w = big(18.0, 22.0);
     if !t.app.is_empty() {
         ui.picture(&IconRef::App(t.app.clone()), rect(q.right() - w, q.y + 1.0, w, w));
     }
     ui.text(&t.title, rect(q.x, q.y - 1.0, q.w - w - 6.0, 19.0), 14.0, 600, c.text);
     ui.text(artist, rect(q.x, q.y + 17.0, q.w, 16.0), 12.0, 400, c.dim);
     loud(ui, q.cut_bottom(LOUD), &t.app.clone(), tint);
-    let mut keys = q.cut_bottom(32.0);
+    let key = big(32.0, 40.0);
+    let mut keys = q.cut_bottom(key);
     if t.duration > 0.0 {
         let now = t.now();
         let v = (now / t.duration) as f32;
@@ -1163,11 +1170,12 @@ fn music(ui: &mut Ui, mut a: Rect) {
             s.value = v;
         }
         let time = |s: f64| countdown(s as i64);
-        ui.text(&time(now), keys.cut_left(42.0), 10.5, 400, c.dim);
-        ui.right(&time(t.duration), keys.cut_right(42.0), 10.5, 400, c.dim);
+        ui.text(&time(now), keys.cut_left(36.0), big(10.5, 11.5), 400, c.dim);
+        ui.right(&time(t.duration), keys.cut_right(36.0), big(10.5, 11.5), 400, c.dim);
     }
-    let m = keys.center(116.0, 32.0);
-    let at = |n: f32| rect(m.x + n * 42.0, m.y, 32.0, 32.0);
+    let step = big(42.0, 47.0);
+    let m = keys.center(step * 2.0 + key, key);
+    let at = |n: f32| rect(m.x + n * step, m.y, key, key);
     if t.can_prev {
         round_key(ui, at(0.0), g::PREV, tr("Previous"), false, Act::Media(Cmd::Prev));
     }
@@ -1177,15 +1185,15 @@ fn music(ui: &mut Ui, mut a: Rect) {
         round_key(ui, at(2.0), g::NEXT, tr("Next"), false, Act::Media(Cmd::Next));
     }
     // Utility: the words of the song, in place of the days.
-    let mut bar = a.cut_top(26.0);
+    let mut bar = a.cut_top(big(26.0, 32.0));
     let on = st.cfg.home.lyrics;
     let act = [(super::player::LYRICS, tr("Lyrics"), Act::Set(Rc::new(|c| c.home.lyrics ^= true)), on), ('\u{E740}', tr("Large player with lyrics"), Act::Open(What::Player), false)];
     for (gl, label, act, lit) in act.into_iter().rev() {
-        let r = bar.cut_right(28.0).center(26.0, 26.0);
+        let r = bar.cut_right(big(28.0, 34.0)).center(big(26.0, 32.0), big(26.0, 32.0));
         if lit {
             ui.p.fill(r, 8.0, c.text.alpha(0.16));
         }
-        ui.p.icon(gl, r, 13.0, if lit { c.text } else { c.dim });
+        ui.p.icon(gl, r, big(13.0, 18.0), if lit { c.text } else { c.dim });
         ui.spot(r, label, 8.0, act);
     }
     if on && st.notch.sample.is_none() {
@@ -1223,7 +1231,7 @@ fn music_tall(ui: &mut Ui, mut a: Rect) {
         if lit {
             ui.p.fill(r, 8.0, c.text.alpha(0.16));
         }
-        ui.p.icon(gl, r, 13.0, if lit { c.text } else { c.dim });
+        ui.p.icon(gl, r, big(13.0, 18.0), if lit { c.text } else { c.dim });
         ui.spot(r, label, 8.0, act);
     }
     names.cut_right(5.0);
@@ -1283,7 +1291,7 @@ fn day_tall(ui: &mut Ui, mut a: Rect) {
 }
 
 /// Utility: what the player is allowed to be as loud as. Without a sound of its own to be found it is that of the PC.
-fn sound_of<'a>(st: &'a State, app: &str) -> Option<&'a smooth_platform::audio::Session> {
+pub fn sound_of<'a>(st: &'a State, app: &str) -> Option<&'a smooth_platform::audio::Session> {
     let mut own = st.sound.sessions.iter().filter(|s| s.is_of(app));
     own.clone().find(|s| s.playing).or_else(|| own.next())
 }
@@ -1296,8 +1304,8 @@ pub fn loud(ui: &mut Ui, a: Rect, app: &str, tint: Color) {
         Some(s) => (Act::MuteApp(s.exe.clone(), !s.muted), Slide::App(s.exe.clone())),
         None => (Act::Mute, Slide::Volume),
     };
-    let r = rect(a.x, a.bottom() - 22.0, a.w, 22.0);
-    let b = rect(r.x - 4.0, r.y, 24.0, 22.0);
+    let r = rect(a.x, a.bottom() - big(22.0, 26.0), a.w, big(22.0, 26.0));
+    let b = rect(r.x - 4.0, r.y, big(24.0, 30.0), r.h);
     let gl = match (volume * 100.0) as u32 {
         _ if muted => g::MUTE,
         0 => g::VOLUME[0],
@@ -1305,11 +1313,12 @@ pub fn loud(ui: &mut Ui, a: Rect, app: &str, tint: Color) {
         34..=66 => g::VOLUME[2],
         _ => g::VOLUME[3],
     };
-    ui.p.icon(gl, b, 13.0, if muted { c.dim } else { c.text });
+    ui.p.icon(gl, b, big(13.0, 18.0), if muted { c.dim } else { c.text });
     ui.spot(b, if muted { tr("Unmute") } else { tr("Mute") }, 8.0, mute).role = Role::Toggle(muted);
     let v = if muted { 0.0 } else { volume.clamp(0.0, 1.0) };
-    ui.right(&percent(v), rect(r.right() - 38.0, r.y, 38.0, r.h), 10.5, 400, c.dim);
-    let hit = rect(r.x + 26.0, r.y + 3.0, r.w - 26.0 - 42.0, 16.0);
+    ui.right(&percent(v), rect(r.right() - 38.0, r.y, 38.0, r.h), big(10.5, 11.5), 400, c.dim);
+    let from = big(26.0, 33.0);
+    let hit = rect(r.x + from, r.cy() - 8.0, r.w - from - 42.0, 16.0);
     let bar = hit.center(hit.w, 4.0);
     ui.p.fill(bar, 2.0, c.text.alpha(0.18));
     ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint.mix(c.text, 0.35));

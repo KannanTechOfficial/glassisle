@@ -494,7 +494,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
-            st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
+            st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true, can_skip: false });
             st.owner.insert(401, id.into());
             st.wins.push(os::wins::Win { hwnd: 401, title: "Northern Lights – The Quiet Hours".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: true, monitor: 1 });
             What::Windows(id.into())
@@ -993,7 +993,7 @@ fn scrolled(view: f32, total: f32) -> f32 {
     (SCROLL.load(std::sync::atomic::Ordering::Relaxed) as f32).min((total - view).max(0.0))
 }
 /// The compositor draws it when the program runs.
-fn scroll_bar(p: &Painter, out: &Out, scroll: f32, col: Color) {
+pub fn scroll_bar(p: &Painter, out: &Out, scroll: f32, col: Color) {
     if let Some((r, bar)) = out.body.filter(|_| out.bar).and_then(|(r, h)| Some((r, ScrollBar::new(r.h, h)?))) {
         p.fill(bar.thumb(r.w, scroll).offset(r.x, r.y), 3.0, col);
     }
@@ -1183,76 +1183,90 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 /// Utility: the same with the list in it scrolled that far. What can be clicked in the list is among the places then.
 pub fn view_at(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: Option<f32>) -> Out {
+    view_with(p, st, ctx, w, r, scroll, true)
+}
+/// Utility: without `still` what moves by itself is left to whoever paints over it. The pictures in the pill go with the rest of it.
+pub fn view_with(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: Option<f32>, still: bool) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
-        let mut ui = Ui::new(p, st, ctx);
-        views::draw(&mut ui, w);
-        out = ui.out;
-        if let Some((r, q)) = out.ring {
-            p.stroke(r, q, 2.0, st.pal.accent);
-        }
-        for s in &out.sprites {
-            draw_sprite(p, &st.pal, &s.draw, s.r);
-            if let Some(b) = &s.badge {
-                b.draw(p, b.place(s.r));
-            }
-            if let Drawn::Ring(share, col) = &s.draw {
-                p.arc(s.r.cx(), s.r.cy(), (s.r.w - crate::ui::RING) / 2.0, crate::ui::RING, 0.0, share.unwrap_or(0.22), *col);
-            }
-        }
-        if let Some(d) = out.countdown {
-            p.arc(d.at.cx(), d.at.cy(), (d.at.w - d.line) / 2.0, d.line, 1.0 - 0.64, 1.0, d.colour);
-        }
-        if let Some((r, c)) = out.wave {
-            // As wide as the compositor makes them.
-            let step = r.w / 5.0;
-            let w = (step * 0.62).max(2.0);
-            for i in 0..5 {
-                let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
-                p.fill(rect(r.x + i as f32 * step + (step - w) / 2.0, r.cy() - h / 2.0, w, h), w / 2.0, c);
-            }
-        }
-        if let Some((r, t, s)) = &out.marquee {
-            p.text(t, *r, *s);
-        }
-        if let Some(r) = out.caret {
-            p.fill(r, 0.8, st.pal.accent);
-        }
-        for (_, r) in &out.thumbs {
-            p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
-        }
+        out = front(p, st, ctx, w, still);
         if let Some((r, h)) = out.body {
             p.clip(r);
             let to = scroll.map_or_else(|| scrolled(r.h, h), |s| s.min((h - r.h).max(0.0)));
             let mut inside = vec![];
-            p.inner(rect(r.x, r.y - to, r.w, h), |p| {
-                let mut ui = Ui::new(p, st, ctx);
-                views::body(&mut ui, w);
-                let o = ui.out;
-                if scroll.is_some() {
-                    o.sprites.iter().for_each(|s| draw_sprite(p, &st.pal, &s.draw, s.r));
-                    inside = o.spots;
-                }
-                if let Some((r, q)) = o.ring {
-                    p.stroke(r, q, 2.0, st.pal.accent);
-                }
-                if let Some(c) = o.caret {
-                    p.fill(c, 0.8, st.pal.accent);
-                }
-            });
+            p.inner(rect(r.x, r.y - to, r.w, h), |p| inside = list(p, st, ctx, w, scroll.is_some()));
             scroll_bar(p, &out, to, st.pal.faint);
             p.unclip();
-            for mut s in inside {
-                let at = s.r.offset(r.x, r.y - to);
-                let (top, end) = (at.y.max(r.y), at.bottom().min(r.bottom()));
-                if end > top {
-                    s.r = rect(at.x, top, at.w, end - top);
-                    out.spots.push(s);
-                }
-            }
+            seen(&mut out, &inside, r, to);
         }
     });
     out
+}
+/// All of a view but its list.
+pub fn front(p: &mut Painter, st: &State, ctx: Ctx, w: &What, still: bool) -> Out {
+    let mut ui = Ui::new(p, st, ctx);
+    views::draw(&mut ui, w);
+    let out = ui.out;
+    if let Some((r, q)) = out.ring {
+        p.stroke(r, q, 2.0, st.pal.accent);
+    }
+    for s in out.sprites.iter().filter(|_| still || *w == What::Island(Island::Pill)) {
+        draw_sprite(p, &st.pal, &s.draw, s.r);
+        if let Some(b) = &s.badge {
+            b.draw(p, b.place(s.r));
+        }
+        if let Drawn::Ring(share, col) = &s.draw {
+            p.arc(s.r.cx(), s.r.cy(), (s.r.w - crate::ui::RING) / 2.0, crate::ui::RING, 0.0, share.unwrap_or(0.22), *col);
+        }
+    }
+    if let Some(d) = out.countdown.filter(|_| still) {
+        p.arc(d.at.cx(), d.at.cy(), (d.at.w - d.line) / 2.0, d.line, 1.0 - 0.64, 1.0, d.colour);
+    }
+    if let Some((r, c)) = out.wave.filter(|_| still) {
+        // As wide as the compositor makes them.
+        let step = r.w / 5.0;
+        let w = (step * 0.62).max(2.0);
+        for i in 0..5 {
+            let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
+            p.fill(rect(r.x + i as f32 * step + (step - w) / 2.0, r.cy() - h / 2.0, w, h), w / 2.0, c);
+        }
+    }
+    if let Some((r, t, s)) = out.marquee.as_ref().filter(|_| still) {
+        p.text(t, *r, *s);
+    }
+    if let Some(r) = out.caret {
+        p.fill(r, 0.8, st.pal.accent);
+    }
+    for (_, r) in &out.thumbs {
+        p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+    }
+    out
+}
+/// The list of a view, from its beginning to its end, and what can be clicked in it.
+pub fn list(p: &mut Painter, st: &State, ctx: Ctx, w: &What, live: bool) -> Vec<Spot> {
+    let mut ui = Ui::new(p, st, ctx);
+    views::body(&mut ui, w);
+    let o = ui.out;
+    if live {
+        o.sprites.iter().for_each(|s| draw_sprite(p, &st.pal, &s.draw, s.r));
+    }
+    if let Some((r, q)) = o.ring {
+        p.stroke(r, q, 2.0, st.pal.accent);
+    }
+    if let Some(c) = o.caret {
+        p.fill(c, 0.8, st.pal.accent);
+    }
+    if live { o.spots } else { vec![] }
+}
+/// What of that can be clicked while the list has gone `to` far up in its place `r`.
+pub fn seen(out: &mut Out, inside: &[Spot], r: Rect, to: f32) {
+    for s in inside {
+        let at = s.r.offset(r.x, r.y - to);
+        let (top, end) = (at.y.max(r.y), at.bottom().min(r.bottom()));
+        if end > top {
+            out.spots.push(Spot { r: rect(at.x, top, at.w, end - top), ..s.clone() });
+        }
+    }
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;

@@ -467,12 +467,65 @@ fn walk_subtree(
 /// Folders and files of OneDrive carry the mark of a link, too, but lead
 /// nowhere else (std looks at the kind of the mark), so they count.
 pub(crate) fn is_passed_by(meta: &std::fs::Metadata) -> bool {
+    #[cfg(not(windows))]
+    if meta.is_dir() && is_made_up(meta) {
+        return true;
+    }
     meta.file_type().is_symlink() || !meta.is_dir() && only_in_the_cloud(attributes(meta))
 }
 
 #[cfg(windows)]
 fn attributes(meta: &std::fs::Metadata) -> u32 {
     std::os::windows::fs::MetadataExt::file_attributes(meta)
+}
+
+/// Folders such as `/proc` and `/sys`, and the packages of Snap, which show
+/// files that take no room on the drive.
+#[cfg(not(windows))]
+fn is_made_up(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    static MADE_UP: std::sync::OnceLock<std::collections::HashSet<(u32, u32)>> =
+        std::sync::OnceLock::new();
+    let all = MADE_UP.get_or_init(|| {
+        made_up_in(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default())
+    });
+    // As glibc puts the two numbers together.
+    let device = meta.dev();
+    let major = ((device >> 8) & 0xfff) | ((device >> 32) & 0xffff_f000);
+    let minor = (device & 0xff) | ((device >> 12) & 0xffff_ff00);
+    all.contains(&(major as u32, minor as u32))
+}
+
+#[cfg(not(windows))]
+fn made_up_in(mounts: &str) -> std::collections::HashSet<(u32, u32)> {
+    const KINDS: [&str; 17] = [
+        "proc",
+        "sysfs",
+        "cgroup2",
+        "cgroup",
+        "devtmpfs",
+        "devpts",
+        "mqueue",
+        "debugfs",
+        "tracefs",
+        "securityfs",
+        "configfs",
+        "bpf",
+        "pstore",
+        "efivarfs",
+        "squashfs",
+        "fuse.portal",
+        "binfmt_misc",
+    ];
+    mounts
+        .lines()
+        .filter_map(|line| {
+            let (first, second) = line.split_once(" - ")?;
+            KINDS.contains(&second.split(' ').next()?).then_some(())?;
+            let (major, minor) = first.split(' ').nth(2)?.split_once(':')?;
+            Some((major.parse().ok()?, minor.parse().ok()?))
+        })
+        .collect()
 }
 
 #[cfg(not(windows))]
@@ -508,8 +561,24 @@ fn recycle_with_windows(path: &Path) -> Result<(), FileError> {
     }
     #[cfg(not(windows))]
     {
-        let _ = path;
-        Err(FileError::Unsupported)
+        let failed = |message: String| FileError::Io {
+            path: path.display().to_string(),
+            message,
+        };
+        // The trash of the desktop, with the note that says where it was.
+        let output = std::process::Command::new("gio")
+            .args(["trash", "--"])
+            .arg(path)
+            .env("LC_ALL", "C")
+            .output()
+            .map_err(|error| failed(error.to_string()))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let text = String::from_utf8_lossy(&output.stderr);
+        Err(failed(
+            text.trim().rsplit(": ").next().unwrap_or("").to_owned(),
+        ))
     }
 }
 
@@ -797,7 +866,14 @@ mod tests {
 
     #[test]
     fn delete_moves_to_the_recycle_bin() {
-        let root = scratch_dir("recycle");
+        // What lies in /tmp has no trash on Linux.
+        let root = if cfg!(windows) {
+            scratch_dir("recycle")
+        } else {
+            std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
+                .join(format!(".cache/core-files-test-{}", std::process::id()))
+        };
+        std::fs::create_dir_all(&root).unwrap();
         let file = root.join("trash-me.bin");
         write(&file, 4);
         delete_to_recycle_bin(&file).unwrap();

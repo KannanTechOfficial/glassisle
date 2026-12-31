@@ -55,8 +55,7 @@ impl Default for View {
     }
 }
 
-pub const RELEASES_URL: &str =
-    "https://github.com/rafatahmed210907/desktopsoftware-claude/releases/latest";
+pub const RELEASES_URL: &str = "https://github.com/KannanTechOfficial/glassisle/releases/latest";
 
 static VIEW: OnceLock<Mutex<View>> = OnceLock::new();
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -226,7 +225,7 @@ mod imp {
             let Ok(hwnd) = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 w!("WindowsUtilityUpdater"),
-                w!("Windows All-in-One Utility Updater"),
+                w!("GlassIsle Updater"),
                 style,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -473,7 +472,7 @@ mod imp {
             SetTextColor(dc, MUTED);
             text(
                 dc,
-                "Windows All-in-One Utility",
+                "GlassIsle",
                 RECT {
                     left: pad,
                     top: s(20),

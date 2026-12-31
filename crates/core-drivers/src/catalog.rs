@@ -352,6 +352,10 @@ pub fn search(
     devices: &[DeviceDriver],
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<HashMap<String, DriverOffer>, String> {
+    // It only has drivers for Windows.
+    if cfg!(not(windows)) {
+        return Ok(HashMap::new());
+    }
     let http = client(30)?;
     let windows = WindowsVersion::current();
     let mut chips: Vec<(String, Vec<&DeviceDriver>)> = Vec::new();

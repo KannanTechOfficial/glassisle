@@ -1,3 +1,4 @@
+import { LINUX } from '../lib/edition';
 import { create } from 'zustand';
 import { isHere } from '../components/app-shell/routes';
 import { invoke } from '../lib/bridge';
@@ -19,7 +20,8 @@ export interface JunkEstimate {
 }
 
 /** Cleaner targets measured for the dashboard's junk estimate. */
-export const JUNK_TARGETS: CleanTarget[] = ['userTemp', 'windowsTemp', 'recycleBin', 'chromeCache', 'edgeCache', 'shaderCache', 'crashDumps', 'windowsUpdateCache'];
+const EVERY_JUNK: CleanTarget[] = ['userTemp', 'windowsTemp', 'recycleBin', 'chromeCache', 'edgeCache', 'shaderCache', 'crashDumps', 'windowsUpdateCache'];
+export const JUNK_TARGETS = LINUX ? EVERY_JUNK.filter((target) => target !== 'windowsTemp') : EVERY_JUNK;
 
 interface InsightsState {
   disks: DiskInfo[] | null;

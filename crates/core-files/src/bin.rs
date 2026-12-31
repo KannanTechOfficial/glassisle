@@ -63,6 +63,7 @@ pub fn recycle_many(paths: &[PathBuf], progress: &mut dyn FnMut(usize)) -> Vec<R
 
 /// Whether Windows would read this path as another one: it drops a dot or a
 /// space at the end of a name, so `Studio Inc.` would mean `Studio Inc`.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn name_is_changed_by_windows(path: &Path) -> bool {
     path.components().any(|part| match part {
         std::path::Component::Normal(name) => {
@@ -635,6 +636,7 @@ mod windows_way {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn names_windows_would_change_are_known() {
         for name in [r"C:\a\Studio Inc.", r"C:\a \b", r"C:\a\b "] {

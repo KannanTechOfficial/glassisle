@@ -342,7 +342,7 @@ const MARGIN: f32 = 12.0;
 /// Of the bubbles hanging from the edge, and of the pill.
 pub const ROUND: f32 = 15.0;
 /// No form of it is larger.
-pub const MOST: (f32, f32) = (586.0, 250.0);
+pub const MOST: (f32, f32) = (if cfg!(windows) { 586.0 } else { 622.0 }, 250.0);
 /// Upright the pill is this wide, and the largest cards are tall instead of wide.
 pub const UPRIGHT: f32 = 40.0;
 pub const TALL: (f32, f32) = (244.0, 452.0);
@@ -670,12 +670,14 @@ mod tests {
     }
     #[test]
     fn it_stays_on_a_narrow_screen() {
-        for w in [600.0, 640.0, 800.0] {
+        // A larger one needs a larger screen, and no desktop of Linux is that narrow.
+        let more = MOST.0 - 586.0;
+        for w in [600.0, 640.0, 800.0].map(|w| w + more) {
             let g = arrange(MOST, 2, HIGH, &Berth::plain(w));
             assert!(g.main.x >= MARGIN, "{g:?} on {w}");
         }
-        let g = arrange(MOST, 2, HIGH, &Berth::plain(700.0));
-        assert!(g.bubbles[1].right() <= 700.0 - MARGIN + 0.5);
+        let g = arrange(MOST, 2, HIGH, &Berth::plain(700.0 + more));
+        assert!(g.bubbles[1].right() <= 700.0 + more - MARGIN + 0.5);
     }
     const SCREEN: (i32, i32, i32, i32) = (1920, 0, 1920, 1032);
     const SIDES: [Side; 4] = [Side::Top, Side::Bottom, Side::Left, Side::Right];

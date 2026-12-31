@@ -79,6 +79,8 @@ pub enum Button {
     Play,
     Pause,
     Next,
+    /// So many seconds on, or back.
+    Skip(i8),
 }
 
 /// Window previews need only the transport state, even for players that are not current.
@@ -90,6 +92,8 @@ pub struct Player {
     pub can_play_pause: bool,
     pub can_prev: bool,
     pub can_next: bool,
+    /// It can go on or back by some seconds. Not asked for on Windows.
+    pub can_skip: bool,
 }
 
 struct Transport {
@@ -120,6 +124,7 @@ impl Transport {
             can_play_pause: c.IsPlayPauseToggleEnabled()? || if playing { c.IsPauseEnabled()? } else { c.IsPlayEnabled()? },
             can_prev: c.IsPreviousEnabled()?,
             can_next: c.IsNextEnabled()?,
+            can_skip: false,
         })
     }
 
@@ -437,7 +442,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_quiet_player_leaves_the_place_to_another() {
-        let player = |app: &str, playing| Player { key: 0, app: app.into(), playing, can_play_pause: true, can_prev: true, can_next: true };
+        let player = |app: &str, playing| Player { key: 0, app: app.into(), playing, can_play_pause: true, can_prev: true, can_next: true, can_skip: false };
         let quiet = ["video".to_string()];
         let both = [player("video", true), player("songs", true)];
         assert_eq!(follow("video", "", &both, &[]), "video");

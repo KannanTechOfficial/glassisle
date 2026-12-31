@@ -1,4 +1,4 @@
-import { STORE } from '../lib/edition';
+import { LINUX, STORE } from '../lib/edition';
 
 // Mirrors core_model cleaner/startup/audit types.
 
@@ -127,8 +127,10 @@ const EVERY_TARGET: CleanTargetInfo[] = [
   { id: 'appCaches', group: 'apps', label: 'App caches', description: 'Discord, VS Code, Slack, Teams and Spotify caches.', admin: false },
   { id: 'devCaches', group: 'apps', label: 'Developer caches', description: 'npm, pip, NuGet and Yarn package caches. Re-downloaded when needed.', admin: false },
 ];
+/** What Linux has nothing of. */
+const ONLY_ON_WINDOWS: CleanTarget[] = ['windowsTemp', 'prefetch', 'deliveryOptimization'];
 /** What the cleaner can clean. The Store edition never asks for administrator rights. */
-export const CLEAN_TARGETS = EVERY_TARGET.filter((target) => !STORE || !target.admin);
+export const CLEAN_TARGETS = EVERY_TARGET.filter((target) => (!STORE || !target.admin) && !(LINUX && ONLY_ON_WINDOWS.includes(target.id)));
 export const CLEAN_GROUPS = EVERY_GROUP.filter(({ id }) => CLEAN_TARGETS.some((target) => target.group === id));
 
 export type Recommendation = 'safe' | 'review' | 'danger';

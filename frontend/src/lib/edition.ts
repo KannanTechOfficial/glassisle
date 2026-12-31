@@ -6,6 +6,9 @@
  */
 export const STORE: boolean = import.meta.env.MODE === 'store';
 
+/** The same app for Linux. `linux-words.ts` has what it says differently there. */
+export const LINUX: boolean = import.meta.env.MODE === 'linux';
+
 /** The full name, and the short one for the title bar. */
-export const APP_NAME = STORE ? 'Desktop Utility & Widgets' : 'Windows All-in-One Utility';
-export const SHORT_NAME = STORE ? 'Desktop Utility' : 'All-in-One Utility';
+export const APP_NAME = STORE ? 'Desktop Utility & Widgets' : 'GlassIsle';
+export const SHORT_NAME = STORE ? 'Desktop Utility' : 'GlassIsle';

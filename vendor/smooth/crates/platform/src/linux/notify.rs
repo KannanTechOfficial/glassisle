@@ -3,7 +3,7 @@ use crate::image::Pixels;
 use crate::Post;
 use serde_json::Value;
 use smooth_core::toast::{Click, Face};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,20 +38,35 @@ pub enum Event {
     Denied,
     /// Everything there is, and which of it is new.
     All(Vec<Note>, Vec<u32>),
+    /// Somebody is calling, for as long as the notification with this number is there.
+    Call(Box<crate::calls::Ringing>),
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum Cmd {
     Look,
+    /// It was clicked, and its program is to do what it has in mind.
+    Press(u32),
     Remove(u32),
+    /// One of the buttons it came with was pressed.
+    Button(u32, usize),
+    /// Answer the call it tells of, or decline it.
+    Call(u32, bool),
     Clear,
     /// The end of it. Without this it goes on, even when nobody can ask for anything any more.
     Stop,
 }
 
+/// The buttons the notifications have, besides a click on them: what their programs call them, and what is written on them.
+pub(super) static BUTTONS: Mutex<Vec<(u32, Vec<(String, String)>)>> = Mutex::new(vec![]);
+pub fn buttons(id: u32) -> Vec<String> {
+    let all = BUTTONS.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|b| b.0 == id).map(|b| b.1.iter().map(|b| b.1.clone()).collect()).unwrap_or_default()
+}
+
 const SERVER: [&str; 3] = ["org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications"];
 /// So many are kept.
-const MOST: usize = 60;
+pub(super) const MOST: usize = 60;
 
 /// Without the few tags that are allowed in one.
 fn plain(s: &str) -> String {
@@ -110,7 +125,7 @@ fn face(hints: &Value, icon: &str, n: u64) -> Option<Face> {
 }
 
 /// What a program has asked for, before it is known by which number it goes.
-fn note(p: &Value, n: u64) -> Option<Note> {
+pub(crate) fn note(p: &Value, n: u64) -> Option<Note> {
     let text = |i: usize| p[i].as_str().unwrap_or_default();
     let hints = &p[6];
     let entry = hints["desktop-entry"]["data"].as_str().unwrap_or_default();
@@ -120,14 +135,30 @@ fn note(p: &Value, n: u64) -> Option<Note> {
     if title.is_empty() && body.is_empty() {
         return None;
     }
-    Some(Note { id: 0, app, aumid, title, body, at: crate::util::now(), face: face(hints, text(2), n), click: None, source: None, tray: None, asks: false })
+    let click = p[5].as_array().is_some_and(|a| a.iter().step_by(2).any(|k| k == "default")).then(|| Click::Tell("default".into()));
+    // A file it is about, such as a picture of the screen or what was downloaded. Plasma offers that by itself.
+    let about = hints["x-kde-urls"]["data"][0].as_str().and_then(|u| u.strip_prefix("file://")).map(crate::files::decoded);
+    let click = click.or(about.map(Click::Open));
+    Some(Note { id: 0, app, aumid, title, body, at: crate::util::now(), face: face(hints, text(2), n), click, source: None, tray: None, asks: false })
 }
 
-/// Tells what programs say, as Plasma hears it too, and closes what is not wanted any more.
-pub fn start(post: Post<Event>) -> Sender<Cmd> {
+/// Tells what programs say. With `own` it comes to us and to nobody else, unless Plasma still takes it.
+pub fn start(post: Post<Event>, own: bool) -> Sender<Cmd> {
     let (send, get) = channel::<Cmd>();
-    let all: Arc<Mutex<Vec<Note>>> = Default::default();
     let post = Arc::new(post);
+    if !own {
+        listen(post, get);
+        return send;
+    }
+    std::thread::spawn(move || match super::serve::notifications(post.clone()) {
+        Some(to) => get.into_iter().take_while(|c| to.send(*c).is_ok()).for_each(drop),
+        None => listen(post, get),
+    });
+    send
+}
+/// Hear what Plasma hears too, and have it close what is not wanted any more.
+fn listen(post: Arc<Post<Event>>, get: Receiver<Cmd>) {
+    let all: Arc<Mutex<Vec<Note>>> = Default::default();
     let (list, say) = (all.clone(), post.clone());
     let args = &[
         "--user",
@@ -182,7 +213,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             let gone: Vec<u32> = match (c, all.lock()) {
                 (Cmd::Stop, _) | (_, Err(_)) => return,
                 (Cmd::Look, _) => continue,
-                (Cmd::Remove(id), Ok(mut a)) => {
+                (Cmd::Press(id) | Cmd::Remove(id) | Cmd::Call(id, _) | Cmd::Button(id, _), Ok(mut a)) => {
                     a.retain(|n| n.id != id);
                     vec![id]
                 }
@@ -193,7 +224,6 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             }
         }
     });
-    send
 }
 
 #[cfg(test)]

@@ -89,6 +89,26 @@ pub struct Analysis {
     pub elapsed_ms: u64,
 }
 
+/// Those of Linux, right below `/`.
+const UNIX: &[&str] = &[
+    "bin",
+    "boot",
+    "dev",
+    "etc",
+    "lib",
+    "lib32",
+    "lib64",
+    "libx32",
+    "lost+found",
+    "proc",
+    "run",
+    "sbin",
+    "snap",
+    "sys",
+    "usr",
+    "var",
+];
+
 /// Folders a scan of a whole drive should not descend into: they are not the
 /// user's to clean, and some are huge or permission-locked.
 pub fn is_system_dir(path: &Path) -> bool {
@@ -107,6 +127,7 @@ pub fn is_system_dir(path: &Path) -> bool {
             lower.as_str(),
             "windows" | "program files" | "program files (x86)" | "programdata" | "recovery"
         ))
+        || (cfg!(not(windows)) && at_drive_root && UNIX.contains(&name))
 }
 
 /// (size, path, modified) ordered by size first, for the top-N heap.
@@ -265,6 +286,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(windows)]
     #[test]
     fn system_dirs_only_skipped_at_drive_root() {
         assert!(is_system_dir(Path::new(r"C:\Windows")));

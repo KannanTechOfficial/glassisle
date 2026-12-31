@@ -1,60 +1,62 @@
 <p align="center">
-  <img src="assets/brand/neon-glass-icon.png" alt="" width="104">
+  <img src="assets/brand/glassisle-icon.png" alt="" width="112">
 </p>
 
-<h1 align="center">Windows All-in-One Utility</h1>
+<h1 align="center">GlassIsle</h1>
 
 <p align="center">
-  Clean, debloat, monitor, update and restyle a Windows PC from one fast app.<br>
-  Free and open source, written in Rust. Every change it makes can be undone.
+  A dock, a top bar and an island of glass for your desktop,<br>
+  and one fast window that cleans, monitors and looks after the computer.<br>
+  For <b>Linux</b> (KDE Plasma 6) and <b>Windows</b> (10 and 11). Free and open source, written in Rust.
 </p>
 
 <p align="center">
-  <a href="https://windows-utility.vercel.app/"><b>Website</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/rafatahmed210907/desktopsoftware-claude/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
-  <a href="https://windows-utility.vercel.app/docs">Docs</a> &nbsp;·&nbsp;
+  <a href="https://github.com/KannanTechOfficial/glassisle/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="docs/linux.md">Linux guide</a> &nbsp;·&nbsp;
+  <a href="docs/user-guide.md">User guide</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
-  <a href="https://github.com/rafatahmed210907/desktopsoftware-claude/issues">Report a bug</a>
+  <a href="https://github.com/KannanTechOfficial/glassisle/issues">Report a bug</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/rafatahmed210907/desktopsoftware-claude/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/rafatahmed210907/desktopsoftware-claude?style=flat-square&label=release&color=10b981"></a>
-  <a href="https://github.com/rafatahmed210907/desktopsoftware-claude/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/rafatahmed210907/desktopsoftware-claude/total?style=flat-square&color=0ea5e9"></a>
-  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white">
+  <img alt="Linux, KDE Plasma 6" src="https://img.shields.io/badge/Linux-KDE%20Plasma%206-1d99f3?style=flat-square&logo=linux&logoColor=white">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-Tauri%202-dea584?style=flat-square&logo=rust&logoColor=white">
-  <a href="LICENSE"><img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square"></a>
-  <a href="https://github.com/rafatahmed210907/desktopsoftware-claude/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/rafatahmed210907/desktopsoftware-claude?style=flat-square&color=f59e0b"></a>
+  <a href="LICENSE"><img alt="Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20GPL--3.0-6d5dfc?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/dashboard-light.webp" alt="Dashboard with the PC health score, live CPU and GPU gauges, memory, storage and network" width="92%">
+  <img src="assets/screenshots/linux-desktop.webp" alt="GlassIsle on KDE Plasma: the top bar, quick settings and the dock" width="96%">
 </p>
 
-> [!WARNING]
-> **Some antivirus programs may flag the download, for example as "Trojan:Win32/Wacatac.B!ml" or
-> "low.ml.score". We believe this is a false alarm.** For the setup of 1.6.1,
-> [4 of 54 scanners on VirusTotal](https://www.virustotal.com/gui/file/1499a469945d1755bf9fb67aa08f5e673182896e4048a3747d5ca73222dc30c8)
-> did so: Bkav, Microsoft, SecureAge and Trapmine. These are guesses of machine learning or general names,
-> and none of them says what is wrong. The files are not signed with a certificate yet, each version is new
-> to the scanners, and the app does things a scanner looks at twice: it reads hardware details, changes Windows
-> settings, listens for shortcuts and cleans up files. The whole source is in this repository, and every release is built
-> from it by [GitHub Actions](https://github.com/rafatahmed210907/desktopsoftware-claude/actions), not on a private PC.
-> What we do about it is in [docs/false-positives.md](docs/false-positives.md). If your scanner flags it, please
-> [tell us which one](https://github.com/rafatahmed210907/desktopsoftware-claude/issues), and don't switch your protection off for it.
+## Supported systems
 
-> [!IMPORTANT]
-> **Get the app only from this repository's [Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/releases) or from
-> [windows-utility.vercel.app](https://windows-utility.vercel.app/download), which links
-> here.** Installed copies update themselves from Releases. Nobody from this project will
-> ask you to paste a command into PowerShell or the Run box to install or repair it.
-> Every release comes with `SHA256SUMS`, so you can [check your download](#download).
+| System | State | What you get |
+|---|---|---|
+| **Linux**: KDE Plasma 6 on Wayland, 64-bit, Ubuntu 24.10 or newer | Works, a few features are still missing (below) | `.deb` with the bar and the utility window |
+| **Windows**: 10 and 11, 64-bit | Every feature. The bar is made for Windows 11 and limited on 10 | Installer and portable zip |
+| **macOS** | Planned | |
+| GNOME and other desktops on Linux | Not supported: they show neither the list of windows nor previews to the bar | |
 
-> [!NOTE]
-> **The app needs more memory while its window is open.** Expect about 150 to 250 MB then: the window is drawn by the browser
-> engine of Windows (WebView2), and that needs most of it. Close the window and the app goes to the tray: after 10 to
-> 15 seconds the engine is gone, and the app and its widgets together are below 50 MB.
+It is one source for both. What is different on Linux, and why, is in [docs/linux.md](docs/linux.md).
+
+**Not on Linux yet:** previews of PDF and video files, calls and the mute state of Discord, a wallpaper for each screen, the island
+at another edge than the top. The keys on the screen and the FPS counter are only on Windows.
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/linux-start.webp" alt="Start on Linux: search, recent files and all apps"></td>
+    <td width="50%"><img src="assets/screenshots/linux-light.webp" alt="The light mode on Linux"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="assets/screenshots/linux-settings.webp" alt="The settings of the bar on Linux"></td>
+  </tr>
+</table>
 
 ## What it does
+
+This list is written for Windows, where all of it is there. On Linux the same pages use what belongs there: apt, Flatpak and Snap,
+systemd, fwupd, UDisks and KWin.
 
 One window replaces a cleaner, a debloat script, a disk analyzer, Task Manager
 and a driver updater. It has three sections, switched at the top of the sidebar:
@@ -155,6 +157,10 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   [`vendor/smooth`](vendor/smooth). Made for Windows 11, limited on Windows 10.
   See [docs/widgets.md](docs/widgets.md).
 
+### Pictures from Windows
+
+They were taken before the app got its new name and icon.
+
 <p align="center">
   <img src="assets/screenshots/widgets-desktop-dark.webp" alt="The widgets on a desktop: quick settings, the home panel with music, timer, clipboard and calendar, Start, and the floating bar" width="100%">
 </p>
@@ -198,26 +204,34 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   </tr>
 </table>
 
-More screenshots, in light and dark mode, are on the
-[website](https://windows-utility.vercel.app/screenshots).
-
 ## Download
 
-Get the latest version from the [website](https://windows-utility.vercel.app/download)
-or [GitHub Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/releases/latest).
+Everything is under [Releases](https://github.com/KannanTechOfficial/glassisle/releases/latest).
+
+### Linux
+
+```sh
+sudo apt install ./glassisle_*_amd64.deb
+glassisle                  # try the bar beside your panels
+glassisle --replace-kde    # let it take the place of the panels, now and after signing in
+glassisle --restore-kde    # and back
+```
+
+The utility window is **GlassIsle Utility** among your apps. Before you remove the package, run `glassisle --restore-kde`.
+Compare the download with `SHA256SUMS-linux`: `sha256sum -c SHA256SUMS-linux`.
+
+### Windows
 
 | | Installer (`…-setup.exe`) | Portable (`…-portable.zip`) |
 |---|---|---|
 | Admin rights to install | Not needed (installs for your user) | Not needed |
 | Where it lives | `%LOCALAPPDATA%\Programs\WindowsAllInOneUtility` | Any folder, even a USB drive |
 | Your data | `%APPDATA%\com.rafatahmed210907.windowsallinoneutility` | The `data` folder next to the exe |
-| Updates | Through the setup wizard | Replaces its own exe |
 | Remove it | Settings > Apps > Installed apps, or `utility-uninstaller.exe` | Run `utility-uninstaller.exe` in its folder |
 
-Requirements: 64-bit Windows 10 or 11 with the WebView2 runtime, which is
-part of Windows 11 and current Windows 10. The installer is about 7 MB.
-
-To check a download, compare its hash with `SHA256SUMS` on the release page:
+The folders still have the name of the app GlassIsle is made from, so it takes the place of an installed *Windows All-in-One Utility*
+and keeps its settings. The files are not signed with a certificate, so SmartScreen may ask first; some scanners may
+[flag them by mistake](docs/false-positives.md). WebView2 is part of Windows 11 and current Windows 10.
 
 ```powershell
 Get-FileHash .\windows-all-in-one-utility-*-setup.exe -Algorithm SHA256
@@ -229,7 +243,7 @@ System tools should be careful. These rules apply to every feature:
 
 - Nothing changes until you confirm it, and you see what will change first.
 - Cleaned files are quarantined for 30 days; explorer deletions go to the
-  Recycle Bin.
+  Recycle Bin (the trash on Linux).
 - Registry values, service start types and scheduled tasks are backed up
   exactly before they change, so every tweak can be reverted.
 - Drivers are backed up before an update and can be rolled back.
@@ -256,56 +270,60 @@ approve one and what is planned is in [docs/code-signing.md](docs/code-signing.m
 
 ## Updates
 
-The app checks GitHub Releases when it starts (you can turn this off). When a
-new version is out it shows what changed with **Download and install**,
-**Skip for now** and **Skip this version**. **Update now** hands the work to
-**Utility Updater** (`utility-updater.exe`, shipped next to the app), which
-downloads the release, checks its signature, installs it and reopens the app.
-You can also run it from the Start menu. See [docs/utility-updater.md](docs/utility-updater.md).
+On Linux, install the package of the new version over the old one. On Windows the app looks at the releases of this repository when it
+starts (you can turn this off) and shows what changed. It installs a version by itself only if that is signed; otherwise it opens the
+release page. See [docs/utility-updater.md](docs/utility-updater.md).
 
 ## Build from source
 
-You need Rust (stable, MSVC toolchain), Node.js 20+ and the Visual Studio C++
-build tools.
+**Linux** (Rust, Node.js 24, and the headers of WebKitGTK 4.1, libsoup 3 and libayatana-appindicator):
+
+```sh
+git clone https://github.com/KannanTechOfficial/glassisle.git && cd glassisle
+npm --prefix frontend ci
+scripts/package-linux.sh        # makes dist/glassisle_VERSION_amd64.deb
+```
+
+**Windows** (Rust with the MSVC toolchain, Node.js 24, Visual Studio C++ build tools):
 
 ```powershell
-git clone https://github.com/rafatahmed210907/desktopsoftware-claude.git
-cd desktopsoftware-claude\frontend
-npm install
+git clone https://github.com/KannanTechOfficial/glassisle.git
+cd glassisle\frontend
+npm ci
 npm run build
 cd ..\vendor\smooth
-cargo build --release -p smooth-shell   # the widgets
+cargo build --release -p smooth-shell   # the bar
 cd ..\..
 cargo build --release --features custom-protocol
 ```
 
-For development, run `npm run dev` in `frontend` and `cargo run -p windows-all-in-one-utility`
-in the repository root. Before sending a change, run the checks in
-[CONTRIBUTING.md](CONTRIBUTING.md): `cargo fmt --check`, `cargo clippy`,
-`cargo test`, and the frontend `typecheck`, `lint`, `test` and `build`.
+The checks to run before a change are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## How it's built
 
-| Part | Technology |
-|---|---|
-| Shell and windowing | [Tauri 2](https://tauri.app/) with WebView2, native Mica/Acrylic backdrop, tray icon |
-| System work | Rust crates in [`crates/`](crates): cleaner, debloat, files, processes, metrics, drivers, updater |
-| Interface | React 19, Tailwind CSS 4, Motion, in [`frontend/`](frontend) |
-| Windows APIs | Service Control Manager, SetupAPI, Windows Update Agent, IFileOperation, IContextMenu |
-| Releases | GitHub Actions builds, signs and publishes the installer and portable zip |
+| Part | Linux | Windows |
+|---|---|---|
+| Bar, dock and island | Rust, Wayland layer shell, painted by the processor | Rust, DirectComposition |
+| Utility window | [Tauri 2](https://tauri.app/) with WebKitGTK | Tauri 2 with WebView2 |
+| Interface of that window | React 19, Tailwind CSS 4, in [`frontend/`](frontend) | the same |
+| System work | systemd, UDisks, NetworkManager, PipeWire, KWin, fwupd, apt, Flatpak, Snap | Service Control Manager, SetupAPI, Windows Update Agent |
+| Releases | GitHub Actions builds the `.deb` | GitHub Actions builds the installer and the zip |
 
-Architecture notes: [docs/architecture.md](docs/architecture.md),
-[docs/driver-updater.md](docs/driver-updater.md) and
+More: [docs/architecture.md](docs/architecture.md), [docs/driver-updater.md](docs/driver-updater.md) and
 [docs/widgets.md](docs/widgets.md).
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Please include your Windows version
+Bug reports and pull requests are welcome. Please include your system and its version
 and the steps to reproduce. See [CONTRIBUTING.md](CONTRIBUTING.md), the
 [code of conduct](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md) for
 reporting security issues privately.
 
 ## Credits and license
+
+GlassIsle is made by [KannanTechOfficial](https://github.com/KannanTechOfficial) from
+[Windows All-in-One Utility](https://github.com/rafatahmed210907/desktopsoftware-claude) 1.6.2 by
+[Tahsan Ahmed Rafat](https://github.com/rafatahmed210907) and contributors. **Thank you** for making it public.
 
 **Thank you, [fursonek](https://github.com/fursonek)**, for making the source of
 [Smooth](https://github.com/fursonek/smooth) public. The widgets and their smooth
@@ -320,10 +338,9 @@ motion are that work.
 | List of program versions: [winget-pkgs](https://github.com/microsoft/winget-pkgs) | [Microsoft](https://github.com/microsoft) and contributors | MIT |
 | Names and layouts of NVIDIA's colour functions: [NvAPIWrapper](https://github.com/falahati/NvAPIWrapper) (facts only, no code) | [falahati](https://github.com/falahati) | LGPL-3.0 |
 | AMD's colour functions: [Display Library SDK](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | [AMD (GPUOpen)](https://github.com/GPUOpen-LibrariesAndSDKs) | MIT |
+| Screen readers on Linux: [AccessKit](https://github.com/AccessKit/accesskit) | AccessKit contributors | MIT or Apache-2.0 |
 | Original idea | [phenomenal911](https://github.com/phenomenal911) | |
 
-Maintained by [rafatahmed210907](https://github.com/rafatahmed210907) and
-contributors.
 
 ### What you may do with it
 
@@ -337,9 +354,8 @@ What the license asks for: keep the license and the notices, and say what you ch
 warranty. The full text counts, not this summary.
 
 Released under the [Apache 2.0 license](LICENSE). Third-party notices are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The widgets
-(`utility-widgets.exe`, source in `vendor/smooth`) are a separate program under
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bar
+(`glassisle` on Linux, `utility-widgets.exe` on Windows, source in `vendor/smooth`) are a separate program under
 the GPL-3.0. Not affiliated with
 Microsoft; Windows is a trademark of Microsoft Corporation.
 
-<p align="center"><sub>Vibe coded with Rust. If it helps you, a star helps others find it.</sub></p>

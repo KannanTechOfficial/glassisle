@@ -93,6 +93,65 @@ pub fn current_user_string(_key: &str, _name: &str) -> Option<String> {
     None
 }
 
+/// A value of the settings of Plasma, also where only its defaults say it.
+#[cfg(not(windows))]
+pub fn plasma(file: &str, groups: &[&str], key: &str) -> Option<String> {
+    let mut command = hidden_command("kreadconfig6");
+    command.args(["--file", file]);
+    for group in groups {
+        command.args(["--group", group]);
+    }
+    let output = command.args(["--key", key]).output().ok()?;
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (output.status.success() && !text.is_empty()).then_some(text)
+}
+
+/// Opens the folder of a file with the file marked, as the file manager of the
+/// desktop does it.
+#[cfg(not(windows))]
+pub fn show_in_files(path: &std::path::Path) -> Result<(), String> {
+    let text = path.to_string_lossy();
+    let mut uri = String::from("file://");
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte) {
+            uri.push(byte as char);
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    let shown = hidden_command("busctl")
+        .args([
+            "--user",
+            "call",
+            "org.freedesktop.FileManager1",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1",
+            "ShowItems",
+            "ass",
+            "1",
+            &uri,
+            "",
+        ])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if shown {
+        return Ok(());
+    }
+    let folder = path.parent().unwrap_or(path);
+    hidden_command("xdg-open")
+        .arg(folder)
+        .spawn()
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+/// Three numbers with commas between them, as KDE writes a colour.
+#[cfg(not(windows))]
+fn rgb(text: &str) -> Option<[u8; 3]> {
+    let mut parts = text.split(',').map(|part| part.trim().parse().ok());
+    Some([parts.next()??, parts.next()??, parts.next()??])
+}
+
 /// Whether this PC runs on a battery, as laptops and tablets do.
 #[cfg(windows)]
 pub fn has_battery() -> bool {
@@ -106,7 +165,15 @@ pub fn has_battery() -> bool {
 
 #[cfg(not(windows))]
 pub fn has_battery() -> bool {
-    false
+    let Ok(all) = std::fs::read_dir("/sys/class/power_supply") else {
+        return false;
+    };
+    all.flatten().any(|entry| {
+        let read = |name: &str| std::fs::read_to_string(entry.path().join(name));
+        // That of a mouse is one as well, but says that it belongs to a device.
+        read("type").is_ok_and(|kind| kind.trim() == "Battery")
+            && !read("scope").is_ok_and(|scope| scope.trim() == "Device")
+    })
 }
 
 /// The accent colour of Windows as `#rrggbb`, in the shade Windows itself uses
@@ -130,11 +197,14 @@ pub fn accent_colour(dark: bool) -> Option<String> {
 
 #[cfg(not(windows))]
 pub fn accent_colour(_dark: bool) -> Option<String> {
-    None
+    let text = plasma("kdeglobals", &["General"], "AccentColor")
+        .or_else(|| plasma("kdeglobals", &["Colors:Selection"], "BackgroundNormal"))?;
+    rgb(&text).map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"))
 }
 
 /// The shade out of the palette, or the plain colour while the palette is
 /// missing or an old one: some programs change only the colour.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn shade_of(palette: &[u8], plain: Option<String>, dark: bool) -> Option<String> {
     let shade = |index: usize| {
         let [r, g, b, _] = *palette.as_chunks::<4>().0.get(index)?;
@@ -193,7 +263,41 @@ pub fn apps_are_dark() -> bool {
 
 #[cfg(not(windows))]
 pub fn apps_are_dark() -> bool {
-    false
+    // The window colour of the colour scheme tells it for every scheme.
+    plasma("kdeglobals", &["Colors:Window"], "BackgroundNormal")
+        .and_then(|text| rgb(&text))
+        .is_some_and(|[r, g, b]| u32::from(r) * 3 + u32::from(g) * 6 + u32::from(b) < 1280)
+}
+
+/// The picture on the desktop. The one that was set last, where screens differ.
+#[cfg(not(windows))]
+pub fn wallpaper() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let text =
+        std::fs::read_to_string(home.join(".config/plasma-org.kde.plasma.desktop-appletsrc"))
+            .ok()?;
+    let mut inside = false;
+    let found = text
+        .lines()
+        .filter_map(|line| {
+            if line.starts_with('[') {
+                inside = line.contains("[Wallpaper]");
+            }
+            line.strip_prefix("Image=").filter(|_| inside)
+        })
+        .next_back()?;
+    let path = PathBuf::from(found.trim_start_matches("file://"));
+    if path.is_file() {
+        return Some(path);
+    }
+    // A wallpaper of KDE is a folder with one picture for each size.
+    let mut all: Vec<_> = std::fs::read_dir(path.join("contents/images"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    all.sort_by_key(|path| std::fs::metadata(path).map_or(0, |meta| meta.len()));
+    all.pop()
 }
 
 /// Which native backdrop can actually be shown for a requested one.
@@ -214,6 +318,14 @@ pub fn supported_backdrop(requested: &str, build: Option<u32>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn reads_the_colours_of_plasma() {
+        assert_eq!(rgb("61, 174,233"), Some([61, 174, 233]));
+        assert_eq!(rgb("61,174"), None);
+        assert_eq!(rgb(""), None);
+    }
 
     #[test]
     fn mica_needs_windows_11() {

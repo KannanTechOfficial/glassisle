@@ -13,6 +13,8 @@ pub mod disk;
 pub mod frames;
 pub mod gpu;
 pub mod gpu_load;
+#[cfg(not(windows))]
+mod linux_gpu;
 pub mod smart;
 pub mod smart_native;
 pub mod thermal;
@@ -64,6 +66,9 @@ impl GpuProvider for NoGpuProvider {
 /// Whether the driver has brought a library that knows the card, without loading
 /// it.
 pub fn has_vendor_library() -> bool {
+    if cfg!(not(windows)) {
+        return std::path::Path::new("/proc/driver/nvidia/version").is_file();
+    }
     cfg!(feature = "nvidia")
         && std::env::var_os("SystemRoot").is_some_and(|root| {
             std::path::Path::new(&root)
@@ -74,8 +79,12 @@ pub fn has_vendor_library() -> bool {
 
 /// Builds the best GPU provider available on this machine.
 pub fn default_gpu_provider() -> Box<dyn GpuProvider> {
-    #[cfg(all(windows, feature = "nvidia"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "nvidia"))]
     if let Some(provider) = gpu::NvidiaGpuProvider::init() {
+        return Box::new(provider);
+    }
+    #[cfg(not(windows))]
+    if let Some(provider) = linux_gpu::Card::find() {
         return Box::new(provider);
     }
     Box::new(NoGpuProvider::new(

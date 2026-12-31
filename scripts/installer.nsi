@@ -1,4 +1,4 @@
-; Windows All-in-One Utility - per-user setup wizard.
+; GlassIsle - per-user setup wizard.
 ;
 ; Built by scripts/package-release.ps1:
 ;   makensis /DVERSION=1.2.3 /DSOURCE_EXE=...\app.exe /DUPDATER_EXE=...\utility-updater.exe /DWIDGETS_EXE=...\smooth.exe /DUNINSTALLER_EXE=...\utility-uninstaller.exe /DROOT=<repo> /DOUT_FILE=...\setup.exe installer.nsi
@@ -38,7 +38,7 @@ SetCompressor /SOLID lzma
   !define OUT_FILE "windows-all-in-one-utility-${VERSION}-setup.exe"
 !endif
 
-!define APP_NAME "Windows All-in-One Utility"
+!define APP_NAME "GlassIsle"
 !define APP_EXE "windows-all-in-one-utility.exe"
 !define WIDGETS "utility-widgets"
 !define APP_ID "com.rafatahmed210907.windowsallinoneutility"
@@ -260,8 +260,8 @@ Section "Install"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\utility-uninstaller.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/rafatahmed210907/desktopsoftware-claude"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "HelpLink" "https://github.com/rafatahmed210907/desktopsoftware-claude/issues"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/KannanTechOfficial/glassisle"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "HelpLink" "https://github.com/KannanTechOfficial/glassisle/issues"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2

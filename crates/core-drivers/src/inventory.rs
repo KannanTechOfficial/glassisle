@@ -187,9 +187,229 @@ pub fn list_devices() -> Result<Vec<DeviceDriver>, String> {
     Ok(devices)
 }
 
+/// The devices on the PCI and USB buses, and the kernel module of each.
 #[cfg(not(windows))]
 pub fn list_devices() -> Result<Vec<DeviceDriver>, String> {
-    Ok(Vec::new())
+    let output = crate::run_hidden("lspci", &["-Dvmmnnk"])
+        .map_err(|error| format!("lspci is needed for this (package pciutils): {error}"))?;
+    let mut devices = linux::of_lspci(&output.stdout);
+    devices.extend(linux::usb());
+    devices.sort_by(|a, b| (a.category.cmp_key(), &a.name).cmp(&(b.category.cmp_key(), &b.name)));
+    Ok(devices)
+}
+
+#[cfg(not(windows))]
+mod linux {
+    use std::path::Path;
+
+    use super::{DeviceDriver, DriverCategory, problems};
+
+    fn text(path: impl AsRef<Path>) -> String {
+        std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    }
+
+    /// What the module says of itself, else the kernel it is part of.
+    fn version(module: &str) -> String {
+        let own = text(format!("/sys/module/{module}/version"));
+        if own.is_empty() {
+            text("/proc/sys/kernel/osrelease")
+        } else {
+            own
+        }
+    }
+
+    /// Modules that come from elsewhere are marked by the kernel: O, or P for
+    /// those whose source is not open.
+    fn is_foreign(module: &str) -> bool {
+        text(format!("/sys/module/{module}/taint")).contains(['O', 'P'])
+    }
+
+    /// The class numbers of PCI.
+    fn category(class: &str) -> DriverCategory {
+        match (class.get(..2), class) {
+            (_, "0106" | "0108" | "0107" | "0104" | "0101") => DriverCategory::Storage,
+            (_, "0c03") => DriverCategory::Usb,
+            (_, "0d11") => DriverCategory::Bluetooth,
+            (Some("01"), _) => DriverCategory::Storage,
+            (Some("02" | "0d"), _) => DriverCategory::Network,
+            (Some("03"), _) => DriverCategory::Display,
+            (Some("04"), _) => DriverCategory::Audio,
+            (Some("0b"), _) => DriverCategory::Processor,
+            _ => DriverCategory::System,
+        }
+    }
+
+    /// `Intel Corporation [8086]` in two.
+    fn split(value: &str) -> (&str, &str) {
+        value
+            .rsplit_once(" [")
+            .map_or((value, ""), |(name, id)| (name, id.trim_end_matches(']')))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn device(
+        device_id: String,
+        hardware: String,
+        name: &str,
+        maker: &str,
+        class: &str,
+        category: DriverCategory,
+        module: &str,
+        missing: bool,
+    ) -> DeviceDriver {
+        let problem_code = if missing { 28 } else { 0 };
+        let foreign = !module.is_empty() && is_foreign(module);
+        DeviceDriver {
+            device_id,
+            name: name.to_owned(),
+            category,
+            class: class.to_owned(),
+            manufacturer: maker.to_owned(),
+            provider: match (module.is_empty(), foreign) {
+                (true, _) => String::new(),
+                (_, true) => maker.to_owned(),
+                _ => "Linux kernel".to_owned(),
+            },
+            version: if module.is_empty() {
+                String::new()
+            } else {
+                version(module)
+            },
+            date: None,
+            inf: module.to_owned(),
+            signed: !foreign,
+            signer: if foreign { "" } else { "Linux kernel" }.to_owned(),
+            hardware_ids: vec![hardware],
+            problem_code,
+            problem: missing
+                .then(|| "No driver of the kernel takes care of this device.".to_owned())
+                .or_else(|| problems::describe(problem_code).map(str::to_owned)),
+            is_virtual: false,
+        }
+    }
+
+    pub fn of_lspci(all: &str) -> Vec<DeviceDriver> {
+        all.split("\n\n")
+            .filter_map(|block| {
+                let field = |name: &str| {
+                    block.lines().find_map(|line| {
+                        let (key, value) = line.split_once(':')?;
+                        (key == name).then(|| value.trim())
+                    })
+                };
+                let slot = field("Slot")?;
+                let (class, class_id) = split(field("Class")?);
+                let (maker, vendor_id) = split(field("Vendor")?);
+                let (name, id) = split(field("Device")?);
+                let kind = category(class_id);
+                let module = field("Driver").unwrap_or_default();
+                // Bridges and the like need none; these do.
+                let needs = matches!(
+                    kind,
+                    DriverCategory::Display
+                        | DriverCategory::Network
+                        | DriverCategory::Audio
+                        | DriverCategory::Storage
+                );
+                Some(device(
+                    format!("PCI\\{slot}"),
+                    format!(
+                        "PCI\\VEN_{}&DEV_{}",
+                        vendor_id.to_uppercase(),
+                        id.to_uppercase()
+                    ),
+                    name,
+                    maker,
+                    class,
+                    kind,
+                    module,
+                    needs && module.is_empty(),
+                ))
+            })
+            .collect()
+    }
+
+    /// The class numbers of USB, of the device or of its first part.
+    fn usb_category(class: &str) -> DriverCategory {
+        match class {
+            "01" => DriverCategory::Audio,
+            "02" | "0a" => DriverCategory::Network,
+            "03" => DriverCategory::Input,
+            "07" => DriverCategory::Printer,
+            "08" => DriverCategory::Storage,
+            "0e" => DriverCategory::Camera,
+            "e0" => DriverCategory::Bluetooth,
+            _ => DriverCategory::Usb,
+        }
+    }
+
+    pub fn usb() -> Vec<DeviceDriver> {
+        let Ok(entries) = std::fs::read_dir("/sys/bus/usb/devices") else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|entry| {
+                let (path, id) = (entry.path(), entry.file_name().into_string().ok()?);
+                // `1-4:1.0` is a part of `1-4`; `usb1` is the bus itself.
+                if id.contains(':') || id.starts_with("usb") {
+                    return None;
+                }
+                let part = path.join(format!("{id}:1.0"));
+                let module = std::fs::read_link(part.join("driver/module"))
+                    .or_else(|_| std::fs::read_link(part.join("driver")))
+                    .ok()
+                    .and_then(|link| Some(link.file_name()?.to_str()?.to_owned()))
+                    .unwrap_or_default();
+                let class = match text(path.join("bDeviceClass")).as_str() {
+                    "00" | "ef" | "ff" => text(part.join("bInterfaceClass")),
+                    class => class.to_owned(),
+                };
+                if class == "09" {
+                    return None;
+                }
+                let (vendor, product) = (text(path.join("idVendor")), text(path.join("idProduct")));
+                let ids = format!(
+                    "USB\\VID_{}&PID_{}",
+                    vendor.to_uppercase(),
+                    product.to_uppercase()
+                );
+                let name = match text(path.join("product")) {
+                    name if name.is_empty() => format!("USB device {vendor}:{product}"),
+                    name => name,
+                };
+                Some(device(
+                    format!("{ids}\\{id}"),
+                    ids,
+                    &name,
+                    &text(path.join("manufacturer")),
+                    "USB",
+                    usb_category(&class),
+                    &module,
+                    false,
+                ))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn reads_what_lspci_says() {
+        let all = of_lspci(
+            "Slot:\t0000:00:02.0\nClass:\tVGA compatible controller [0300]\nVendor:\tIntel Corporation [8086]\nDevice:\tRaptor Lake-P [Iris Xe Graphics] [a7a1]\nDriver:\ti915\nModule:\txe\n\nSlot:\t0000:01:00.0\nClass:\tNetwork controller [0280]\nVendor:\tX [10ec]\nDevice:\tY [c852]\n",
+        );
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].name, "Raptor Lake-P [Iris Xe Graphics]");
+        assert_eq!(all[0].hardware_ids, [r"PCI\VEN_8086&DEV_A7A1"]);
+        assert_eq!((all[0].inf.as_str(), all[0].problem_code), ("i915", 0));
+        assert_eq!(all[0].category, DriverCategory::Display);
+        assert_eq!(
+            (all[1].category, all[1].problem_code),
+            (DriverCategory::Network, 28)
+        );
+    }
 }
 
 impl DriverCategory {

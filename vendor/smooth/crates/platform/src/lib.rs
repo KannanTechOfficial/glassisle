@@ -4,7 +4,6 @@
 //! Nothing here knows about the interface.
 #[cfg(windows)]
 pub mod above;
-#[cfg(windows)]
 pub mod agents;
 #[cfg(windows)]
 pub mod apps;
@@ -19,6 +18,7 @@ mod battery_ids;
 #[cfg(windows)]
 pub mod browsers;
 /// Utility: somebody is calling.
+mod calling;
 #[cfg(windows)]
 pub mod calls;
 #[cfg(windows)]
@@ -53,6 +53,7 @@ pub mod idle;
 pub mod image;
 #[cfg(windows)]
 pub mod keys;
+mod levels;
 #[cfg(windows)]
 pub mod livewall;
 #[cfg(windows)]
@@ -81,8 +82,8 @@ pub mod procs;
 pub mod services;
 #[cfg(windows)]
 pub mod smallwin;
-#[cfg(windows)]
-pub mod sqlite;
+#[cfg_attr(not(windows), path = "linux/sqlite.rs")]
+mod sqlite;
 #[cfg(windows)]
 pub mod startup;
 #[cfg(windows)]

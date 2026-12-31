@@ -49,6 +49,19 @@ pub fn create(description: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-pub fn create(_description: &str) -> Result<(), String> {
-    Err("restore points are only supported on Windows".to_owned())
+pub fn create(description: &str) -> Result<(), String> {
+    let program = std::path::Path::new("/usr/bin/timeshift");
+    if !program.is_file() {
+        return Err("Restore points need Timeshift, which is not installed. Install it, or apply without one.".to_owned());
+    }
+    let output = crate::os::hidden_command("pkexec")
+        .arg(program)
+        .args(["--create", "--scripted", "--comments", description])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err("Timeshift could not make a restore point.".to_owned())
+    }
 }

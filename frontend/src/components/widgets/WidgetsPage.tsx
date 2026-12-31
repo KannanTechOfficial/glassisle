@@ -4,6 +4,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { LINUX } from '../../lib/edition';
 import { useControlLevel } from '../../stores/controlLevel';
 import { useUiStore } from '../../stores/uiStore';
 import { useWidgetsStore } from '../../stores/widgetsStore';
@@ -186,7 +187,7 @@ function Home({ status, options }: { status: WidgetStatus; options: WidgetOption
         <div className="border-t border-[var(--border)]">{FIRST.map((setting) => <SettingRow key={setting.title} setting={setting} options={options} />)}</div>
       </Hero>
       <nav aria-label="Pages of the widgets" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {CARDS.map((card) => <PageCard key={card.view} card={card} options={options} />)}
+        {CARDS.filter(({ view }) => !LINUX || view !== 'widgetWindows').map((card) => <PageCard key={card.view} card={card} options={options} />)}
       </nav>
       <Help status={status} />
     </>

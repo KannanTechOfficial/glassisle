@@ -71,6 +71,9 @@ pub fn apply(audit: &AuditService, at_sign_in: bool, as_admin: bool) -> Result<(
     } else {
         std::env::current_exe().map_err(|error| error.to_string())?
     };
+    // An AppImage runs from a place that is gone afterwards; this is where it really is.
+    #[cfg(not(windows))]
+    let exe = std::env::var_os("APPIMAGE").map_or(exe, std::path::PathBuf::from);
     autostart::set(at_sign_in, &exe)
 }
 

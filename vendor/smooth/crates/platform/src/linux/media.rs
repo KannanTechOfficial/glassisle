@@ -74,6 +74,8 @@ pub enum Button {
     Play,
     Pause,
     Next,
+    /// So many seconds on, or back.
+    Skip(i8),
 }
 
 /// Window previews need only the transport state, even for players that are not current.
@@ -85,6 +87,8 @@ pub struct Player {
     pub can_play_pause: bool,
     pub can_prev: bool,
     pub can_next: bool,
+    /// It can go on or back by some seconds. Not asked for on Windows.
+    pub can_skip: bool,
 }
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
@@ -155,8 +159,8 @@ pub fn start(post: Post<Option<Track>>, players: Post<Vec<Player>>) -> Sender<Cm
         let mut cover: (String, Option<Arc<Pixels>>) = Default::default();
         let mut said: Option<Option<Track>> = None;
         let mut heard: Option<Vec<Player>> = None;
-        let mut cmd = Some(Cmd::Sessions);
-        while let Some(c) = cmd.take().or_else(|| get.recv().ok()) {
+        let mut cmd = std::collections::VecDeque::from([Cmd::Sessions]);
+        while let Some(c) = cmd.pop_front().or_else(|| get.recv().ok()) {
             let mut all = sources();
             // Whoever plays goes first, and the one that was followed before the others.
             let at = |all: &[Source]| {
@@ -180,11 +184,29 @@ pub fn start(post: Post<Option<Track>>, players: Post<Vec<Player>>) -> Sender<Cm
                     _ => None,
                 };
             }
+            // The keys below the pictures of windows are for the player of that window.
+            if let Cmd::Preview(key, button) = c {
+                if let Some(s) = all.get(key as usize) {
+                    let by = |n: i8| (i64::from(n) * 1_000_000).to_string();
+                    // Without the two lines a number below zero would be taken for an option.
+                    let _ = match button {
+                        Button::Previous => bus(&s.bus, PATH, PLAYER, "Previous", &[]),
+                        Button::Play => bus(&s.bus, PATH, PLAYER, "Play", &[]),
+                        Button::Pause => bus(&s.bus, PATH, PLAYER, "Pause", &[]),
+                        Button::Next => bus(&s.bus, PATH, PLAYER, "Next", &[]),
+                        Button::Skip(n) => bus(&s.bus, PATH, PLAYER, "Seek", &["x", "--", &by(n)]),
+                    };
+                }
+            }
+            // The button shows what was asked for; whoever does not do it is to be shown as it is.
+            if c == Cmd::Toggle {
+                said = None;
+            }
             // Changes come in crowds, and what was asked for takes a moment.
             std::thread::sleep(std::time::Duration::from_millis(80));
             for later in get.try_iter() {
                 if !matches!(later, Cmd::Changed | Cmd::Sessions | Cmd::Song | Cmd::Players) {
-                    cmd = Some(later);
+                    cmd.push_back(later);
                 }
             }
             all = sources();
@@ -232,6 +254,7 @@ pub fn start(post: Post<Option<Track>>, players: Post<Vec<Player>>) -> Sender<Cm
                     can_play_pause: s.is("CanPlay") || s.is("CanPause"),
                     can_prev: s.is("CanGoPrevious"),
                     can_next: s.is("CanGoNext"),
+                    can_skip: s.is("CanSeek"),
                 })
                 .collect();
             if heard.as_ref() != Some(&list) {

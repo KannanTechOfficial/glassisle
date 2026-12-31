@@ -287,6 +287,7 @@ impl KeyboardStore {
     }
 
     /// Starts, restarts or stops the thread to match what is wanted.
+    #[cfg_attr(not(windows), allow(unused_variables))]
     pub fn sync(&self, app: &AppHandle) {
         let mut running = self.running.lock().unwrap();
         let settings = self.get();

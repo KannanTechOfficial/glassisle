@@ -54,8 +54,8 @@ pub fn place(st: &State, id: &str) -> Option<(char, &'static str, Act)> {
     let a = st.app(id);
     let act = match a {
         // A pinned program goes by its path.
-        None if id.contains(":\\") => Act::Reveal(id.into()),
-        Some(a) if a.target.contains(":\\") => Act::Reveal(a.target.clone()),
+        None if id.contains(":\\") || id.starts_with('/') => Act::Reveal(id.into()),
+        Some(a) if a.target.contains(":\\") || a.target.starts_with('/') => Act::Reveal(a.target.clone()),
         Some(a) if !a.place.is_empty() => Act::Url(a.place.clone()),
         _ => return None,
     };
@@ -64,7 +64,8 @@ pub fn place(st: &State, id: &str) -> Option<(char, &'static str, Act)> {
 /// What else can be done with an app: to run it, to have it at hand, to be rid of it.
 pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     let mut run = vec![];
-    if !id.starts_with("steam:") {
+    // Utility: that is for Windows only.
+    if !id.starts_with("steam:") && cfg!(windows) {
         run.push((g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
     }
     if is_task_manager(st, id) {

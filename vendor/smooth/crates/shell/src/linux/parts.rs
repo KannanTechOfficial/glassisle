@@ -247,12 +247,12 @@ pub mod notch {
         pub on: isize,
         pub grown: bool,
         pub says: Option<(Say, Instant)>,
-        call: Option<Call>,
+        pub call: Option<Call>,
         /// Messages nobody has looked at, by their numbers, and when they came.
         pub fresh: Vec<(u32, Instant)>,
         /// What went on the last time, and until when something of it is new.
-        known: Vec<core::Fact>,
-        news: Option<Instant>,
+        pub known: Vec<core::Fact>,
+        pub news: Option<Instant>,
         /// Until when the pill has names for that.
         pub told: Option<Instant>,
         /// When the music stopped.
@@ -262,7 +262,7 @@ pub mod notch {
         pub empty: Option<Instant>,
         pub sample: Option<Box<Sample>>,
         /// It was switched on or off a moment ago: things move between here and the bar until then.
-        moving: Option<Instant>,
+        pub moving: Option<Instant>,
     }
 
     impl NotchState {
@@ -367,6 +367,25 @@ pub mod jobs {
         /// Accounts in each source of one's own.
         pub own: Vec<usize>,
     }
+
+    /// What to measure.
+    pub struct StatsAsk {
+        pub disks: bool,
+        pub disk_activity: bool,
+        pub gpu: bool,
+        pub celsius: bool,
+        pub top: Option<smooth_core::stats::By>,
+        /// What the task manager shows now, if it is open.
+        pub tasks: Option<crate::views::taskman::Need>,
+    }
+    /// The computer in detail, and the lists that were asked for.
+    pub struct Report {
+        pub machine: smooth_platform::machine::Machine,
+        pub procs: Option<Vec<smooth_platform::procs::Proc>>,
+        pub users: Option<Vec<smooth_platform::procs::User>>,
+        pub services: Option<Vec<smooth_platform::services::Service>>,
+        pub startup: Option<Vec<smooth_platform::startup::Entry>>,
+    }
 }
 
 pub mod overlay {
@@ -385,7 +404,7 @@ pub mod overlay {
     /// Does it open beside the bar, with nothing on the bar moving?
     pub fn floats(st: &State, w: &What) -> bool {
         // Nothing grows out of what is not on the bar.
-        panel_owner(w).is_some_and(|i| st.cfg.bar.hides(i))
+        panel_owner(w).is_some_and(|i| st.cfg.bar.hides(i) || crate::layout::split(st))
             || panel_owner(w).is_some() && (section_of(st, w).is_some() || st.cfg.bar.floating_panels || *w == What::Start && st.cfg.bar.start_at != StartAt::Pill)
     }
 
@@ -420,7 +439,7 @@ pub mod update {
     /// Utility: what the program is called that this copy belongs to. The edition of the Microsoft Store has a name of its own.
     pub const PART_OF: &str = match option_env!("UTILITY_EDITION") {
         Some(e) if matches!(e.as_bytes(), b"store") => "Desktop Utility & Widgets",
-        _ => "Windows All-in-One Utility",
+        _ => smooth_core::NAME,
     };
 }
 
@@ -506,7 +525,8 @@ pub mod icons {
     use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
     /// Pixels of an app icon; depends on how fine the screens are.
-    pub static SIZE: AtomicI32 = AtomicI32::new(64);
+    /// Enough for a large one in the dock while it grows under the pointer.
+    pub static SIZE: AtomicI32 = AtomicI32::new(96);
     /// Pictures that came with notifications.
     pub const FACE: &str = "face:";
     /// Pictures to look at closely: only a few of them are kept.
@@ -516,7 +536,8 @@ pub mod icons {
     pub fn load(key: &str, _window: Option<isize>) -> Option<Pixels> {
         for (start, max) in [(BIG, super::jobs::BIG), (crate::views::steam::COVER, 280), ("wall:", 280), (FACE, 128), ("preview:", 256), (crate::views::desk::PICTURE, 1280)] {
             if let Some(p) = key.strip_prefix(start) {
-                return image::load(p, max).ok();
+                // Of what is no picture, the icon.
+                return image::load(p, max).ok().or_else(|| (start == "preview:").then(|| apps::icon(p, 128)).flatten());
             }
         }
         if key.starts_with("tray:") || key.is_empty() {

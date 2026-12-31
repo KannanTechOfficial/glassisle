@@ -8,7 +8,9 @@
 //! can be re-enabled from the same screen. HKLM entries are listed but
 //! only changed by the elevated helper.
 
-use core_model::{StartupEntry, StartupLocation};
+use core_model::StartupEntry;
+#[cfg(windows)]
+use core_model::StartupLocation;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -60,7 +62,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            Ok(Vec::new())
+            Ok(linux::list())
         }
     }
 
@@ -72,8 +74,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            let _ = name;
-            None
+            linux::entry(name).map(|entry| entry.enabled)
         }
     }
 
@@ -85,8 +86,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            let _ = name;
-            None
+            linux::entry(name).map(|entry| entry.command)
         }
     }
 
@@ -98,8 +98,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            let _ = command;
-            Err(StartupError::Unknown(name.to_owned()))
+            linux::set_command(name, command)
         }
     }
 
@@ -111,8 +110,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            let _ = (id, enabled);
-            Err(StartupError::Unknown(id.to_owned()))
+            linux::set_enabled(id, enabled)
         }
     }
 
@@ -124,8 +122,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            let _ = id;
-            Err(StartupError::Unknown(id.to_owned()))
+            linux::delete(id)
         }
     }
 
@@ -137,7 +134,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            Err(StartupError::Unknown(removed.id.clone()))
+            linux::restore(removed)
         }
     }
 
@@ -149,8 +146,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            let _ = (name, command);
-            Err(StartupError::Unknown(name.to_owned()))
+            linux::add(name, command)
         }
     }
 
@@ -162,8 +158,7 @@ impl StartupManager {
         }
         #[cfg(not(windows))]
         {
-            let _ = id;
-            Err(StartupError::Unknown(id.to_owned()))
+            linux::reveal(id)
         }
     }
 }
@@ -182,6 +177,372 @@ pub fn describe(exe: &std::path::Path) -> Option<String> {
     {
         let _ = exe;
         None
+    }
+}
+
+/// Where the desktop looks for what the user wants to have started.
+#[cfg(not(windows))]
+pub(crate) fn own_folder() -> Option<std::path::PathBuf> {
+    let set = std::env::var_os("XDG_CONFIG_HOME").filter(|folder| !folder.is_empty());
+    set.map(std::path::PathBuf::from)
+        .or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config")))
+        .map(|config| config.join("autostart"))
+}
+
+/// The `.desktop` files of the autostart folders. One of the user takes the
+/// place of the one with the same name for all, so also those can be switched
+/// off without an administrator.
+#[cfg(not(windows))]
+mod linux {
+    use super::{RemovedEntry, RemovedValue, StartupError, own_folder};
+    use core_model::{StartupEntry, StartupLocation};
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+
+    const FOR_ALL: &str = "/etc/xdg/autostart";
+    const OWN: &str = "autostart:";
+    const SHARED: &str = "autostart-all:";
+
+    fn values(text: &str) -> BTreeMap<String, String> {
+        let mut inside = false;
+        let mut all = BTreeMap::new();
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                inside = line == "[Desktop Entry]";
+            } else if inside && let Some((key, value)) = line.split_once('=') {
+                all.entry(key.trim().to_owned())
+                    .or_insert_with(|| value.trim().to_owned());
+            }
+        }
+        all
+    }
+
+    /// Whether it is meant for the desktop that runs.
+    fn is_for_this_desktop(values: &BTreeMap<String, String>, desktop: &str) -> bool {
+        let named = |key: &str| {
+            values.get(key).map(|list| {
+                list.split(';').any(|one| {
+                    !one.is_empty() && desktop.split(':').any(|d| d.eq_ignore_ascii_case(one))
+                })
+            })
+        };
+        named("OnlyShowIn") != Some(false) && named("NotShowIn") != Some(true)
+    }
+
+    fn enabled(values: &BTreeMap<String, String>) -> bool {
+        let is = |key: &str, what: &str| {
+            values
+                .get(key)
+                .is_some_and(|value| value.eq_ignore_ascii_case(what))
+        };
+        !is("Hidden", "true") && !is("X-GNOME-Autostart-enabled", "false")
+    }
+
+    fn files(folder: &Path) -> Vec<(String, String)> {
+        let Ok(all) = std::fs::read_dir(folder) else {
+            return Vec::new();
+        };
+        let mut found: Vec<_> = all
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let text = std::fs::read_to_string(entry.path()).ok()?;
+                name.ends_with(".desktop").then_some((name, text))
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    pub(super) fn read(own: &Path, shared: &Path, desktop: &str) -> Vec<StartupEntry> {
+        let mine = files(own);
+        let for_all = files(shared);
+        let entry = |file: &str, text: &str, values: BTreeMap<String, String>| {
+            let is_shared = for_all.iter().any(|(name, _)| name == file);
+            // One that only switches off that for all says no more than that.
+            let fallback = for_all
+                .iter()
+                .find(|(name, _)| name == file)
+                .map(|(_, text)| self::values(text))
+                .unwrap_or_default();
+            let value = |key: &str| {
+                values
+                    .get(key)
+                    .or_else(|| fallback.get(key))
+                    .filter(|value| !value.is_empty())
+                    .cloned()
+            };
+            let _ = text;
+            StartupEntry {
+                id: format!("{}{file}", if is_shared { SHARED } else { OWN }),
+                name: value("Name").unwrap_or_else(|| file.trim_end_matches(".desktop").to_owned()),
+                command: value("Exec").unwrap_or_default(),
+                location: if is_shared {
+                    StartupLocation::MachineRun
+                } else {
+                    StartupLocation::CurrentUserRun
+                },
+                enabled: enabled(&values),
+                requires_admin: false,
+            }
+        };
+        let mut all = Vec::new();
+        for (file, text) in &mine {
+            let values = values(text);
+            if is_for_this_desktop(&values, desktop) {
+                all.push(entry(file, text, values));
+            }
+        }
+        for (file, text) in &for_all {
+            let values = values(text);
+            // Parts of the desktop itself start in a phase of their own, and
+            // switching those off would leave it without them.
+            let part = values.contains_key("X-KDE-autostart-phase")
+                || values.contains_key("X-systemd-skip")
+                || values.get("NoDisplay").is_some_and(|value| value == "true");
+            if !part
+                && is_for_this_desktop(&values, desktop)
+                && !mine.iter().any(|(name, _)| name == file)
+            {
+                all.push(entry(file, text, values));
+            }
+        }
+        all.sort_by_key(|entry| entry.name.to_lowercase());
+        all
+    }
+
+    fn own() -> Result<PathBuf, StartupError> {
+        own_folder().ok_or_else(|| StartupError::Invalid("There is no home folder".to_owned()))
+    }
+
+    pub fn list() -> Vec<StartupEntry> {
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_else(|_| "KDE".to_owned());
+        own_folder()
+            .map(|own| read(&own, Path::new(FOR_ALL), &desktop))
+            .unwrap_or_default()
+    }
+
+    pub fn entry(name: &str) -> Option<StartupEntry> {
+        let file = file_name(name);
+        list()
+            .into_iter()
+            .find(|entry| entry.id.strip_prefix(OWN) == Some(file.as_str()) || entry.name == name)
+    }
+
+    /// The name of the file, and whether there is one for all.
+    fn parse(id: &str) -> Result<(String, bool), StartupError> {
+        let (file, shared) = match id.strip_prefix(SHARED) {
+            Some(file) => (file, true),
+            None => (
+                id.strip_prefix(OWN)
+                    .ok_or_else(|| StartupError::Unknown(id.to_owned()))?,
+                false,
+            ),
+        };
+        if file.contains('/') || !file.ends_with(".desktop") {
+            return Err(StartupError::Unknown(id.to_owned()));
+        }
+        Ok((file.to_owned(), shared))
+    }
+
+    fn file_name(name: &str) -> String {
+        let plain: String = name
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || "-_.".contains(c) {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        format!("{}.desktop", plain.trim_matches(['-', '.']))
+    }
+
+    /// The text with `key` set, or without it.
+    pub(super) fn with(text: &str, key: &str, value: Option<&str>) -> String {
+        let mut lines = Vec::new();
+        let mut inside = false;
+        for line in text.lines() {
+            if line.trim_start().starts_with('[') {
+                inside = line.trim() == "[Desktop Entry]";
+                lines.push(line.to_owned());
+                if inside && let Some(value) = value {
+                    lines.push(format!("{key}={value}"));
+                }
+                continue;
+            }
+            let is_key = line.split_once('=').is_some_and(|(k, _)| k.trim() == key);
+            if !(inside && is_key) {
+                lines.push(line.to_owned());
+            }
+        }
+        lines.join("\n") + "\n"
+    }
+
+    fn write(file: &Path, text: &str) -> Result<(), StartupError> {
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        // In one step, so that nobody ever reads half of it.
+        let new = file.with_extension("desktop.new");
+        std::fs::write(&new, text)?;
+        Ok(std::fs::rename(new, file)?)
+    }
+
+    pub fn set_enabled(id: &str, on: bool) -> Result<(), StartupError> {
+        let (file, shared) = parse(id)?;
+        let mine = own()?.join(&file);
+        let text = match std::fs::read_to_string(&mine) {
+            Ok(text) => text,
+            Err(_) if shared => std::fs::read_to_string(Path::new(FOR_ALL).join(&file))?,
+            Err(error) => return Err(error.into()),
+        };
+        let text = with(&text, "X-GNOME-Autostart-enabled", None);
+        write(&mine, &with(&text, "Hidden", (!on).then_some("true")))
+    }
+
+    pub fn delete(id: &str) -> Result<RemovedEntry, StartupError> {
+        let (file, shared) = parse(id)?;
+        if shared {
+            return Err(StartupError::Invalid(
+                "This entry belongs to an installed program. Switch it off instead.".to_owned(),
+            ));
+        }
+        let path = own()?.join(&file);
+        let bytes = std::fs::read(&path)?;
+        std::fs::remove_file(&path)?;
+        Ok(RemovedEntry {
+            id: id.to_owned(),
+            values: vec![RemovedValue {
+                machine: false,
+                key: String::new(),
+                name: file,
+                kind: 0,
+                bytes,
+            }],
+        })
+    }
+
+    pub fn restore(removed: &RemovedEntry) -> Result<(), StartupError> {
+        for value in &removed.values {
+            let (file, _) = parse(&format!("{OWN}{}", value.name))?;
+            write(&own()?.join(file), &String::from_utf8_lossy(&value.bytes))?;
+        }
+        Ok(())
+    }
+
+    fn checked(command: &str) -> Result<&str, StartupError> {
+        let command = command.trim();
+        if command.is_empty() || command.contains(['\n', '\r']) {
+            return Err(StartupError::Invalid("The command is not valid".to_owned()));
+        }
+        Ok(command)
+    }
+
+    pub fn set_command(name: &str, command: &str) -> Result<(), StartupError> {
+        let command = checked(command)?;
+        let path = own()?.join(file_name(name));
+        let text =
+            std::fs::read_to_string(&path).map_err(|_| StartupError::Unknown(name.to_owned()))?;
+        write(&path, &with(&text, "Exec", Some(command)))
+    }
+
+    pub fn add(name: &str, command: &str) -> Result<StartupEntry, StartupError> {
+        let command = checked(command)?;
+        let name = name.trim();
+        let file = file_name(name);
+        if name.is_empty() || name.contains(['\n', '\r']) || file == ".desktop" {
+            return Err(StartupError::Invalid("The name is not valid".to_owned()));
+        }
+        let path = own()?.join(&file);
+        if path.exists() {
+            return Err(StartupError::Invalid(format!("{name} is there already")));
+        }
+        write(
+            &path,
+            &format!("[Desktop Entry]\nType=Application\nName={name}\nExec={command}\n"),
+        )?;
+        Ok(StartupEntry {
+            id: format!("{OWN}{file}"),
+            name: name.to_owned(),
+            command: command.to_owned(),
+            location: StartupLocation::CurrentUserRun,
+            enabled: true,
+            requires_admin: false,
+        })
+    }
+
+    /// The program of a command, without what it is told.
+    pub(super) fn program(command: &str) -> Option<PathBuf> {
+        let command = command.trim();
+        let first = match command.strip_prefix('"') {
+            Some(rest) => rest.split('"').next()?,
+            None => command.split_whitespace().next()?,
+        };
+        if first.starts_with('/') {
+            return Some(PathBuf::from(first));
+        }
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|folder| folder.join(first))
+            .find(|path| path.is_file())
+    }
+
+    pub fn reveal(id: &str) -> Result<(), StartupError> {
+        let entry = list()
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| StartupError::Unknown(id.to_owned()))?;
+        let path = program(&entry.command)
+            .ok_or_else(|| StartupError::Invalid("The program was not found".to_owned()))?;
+        crate::os::show_in_files(&path).map_err(StartupError::Invalid)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn own_entries_take_the_place_of_those_for_all() {
+            let base = std::env::temp_dir().join(format!("autostart-test-{}", std::process::id()));
+            let (own, shared) = (base.join("own"), base.join("all"));
+            std::fs::create_dir_all(&own).unwrap();
+            std::fs::create_dir_all(&shared).unwrap();
+            let entry = "[Desktop Entry]\nName=Chat\nExec=/usr/bin/chat --quiet\n[Desktop Action new]\nExec=/no\n";
+            std::fs::write(shared.join("chat.desktop"), entry).unwrap();
+            std::fs::write(
+                shared.join("part.desktop"),
+                "[Desktop Entry]\nExec=p\nX-KDE-autostart-phase=1\n",
+            )
+            .unwrap();
+            std::fs::write(
+                shared.join("other.desktop"),
+                "[Desktop Entry]\nExec=o\nOnlyShowIn=GNOME;\n",
+            )
+            .unwrap();
+            let all = read(&own, &shared, "KDE");
+            assert_eq!(all.len(), 1);
+            assert!(all[0].enabled && all[0].command == "/usr/bin/chat --quiet");
+            let off = with(entry, "Hidden", Some("true"));
+            std::fs::write(own.join("chat.desktop"), &off).unwrap();
+            let all = read(&own, &shared, "KDE");
+            assert_eq!((all.len(), all[0].enabled), (1, false));
+            assert_eq!(all[0].id, "autostart-all:chat.desktop");
+            assert_eq!(with(&off, "Hidden", None), entry);
+            std::fs::remove_dir_all(base).unwrap();
+        }
+
+        #[test]
+        fn ids_and_commands_are_checked() {
+            assert!(parse("autostart:../x.desktop").is_err());
+            assert!(parse("hkcu-run:x").is_err());
+            assert!(add("x", "a\nHidden=true").is_err());
+            assert_eq!(
+                program("\"/opt/My App/run\" --x"),
+                Some(PathBuf::from("/opt/My App/run"))
+            );
+            assert_eq!(file_name("My App/../x"), "My-App-..-x.desktop");
+        }
     }
 }
 

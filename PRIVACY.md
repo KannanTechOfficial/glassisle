@@ -1,6 +1,6 @@
 # Privacy
 
-Windows All-in-One Utility has no account, no telemetry and no advertising. What it
+GlassIsle has no account, no telemetry and no advertising. What it
 measures, keeps and writes down stays on your PC. This page lists every case in which
 one of its programs contacts another computer, and what is sent.
 
@@ -32,4 +32,4 @@ switch under Widgets. Passwords, cookies and the content of pages are never read
 **Keys.** While the shortcuts of the widgets or the keyboard overlay are on, keys are looked
 at to know whether one of them was pressed. Nothing that is typed is kept, logged or sent.
 
-Questions: open an [issue](https://github.com/rafatahmed210907/desktopsoftware-claude/issues).
+Questions: open an [issue](https://github.com/KannanTechOfficial/glassisle/issues).

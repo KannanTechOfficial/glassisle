@@ -275,7 +275,12 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     let mut row = a.cut_bottom(36.0);
     let mut more = vec![(g::COPY, tr("Only copy"), Act::StashCopy(i.id))];
     match &i.kind {
-        StashKind::Image(p) => more.extend([(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), (g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]),
+        StashKind::Image(p) => {
+            more.extend([(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), (g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]);
+            if cfg!(not(windows)) {
+                more.push((g::LINK, tr("Copy the path"), Act::Copy(p.clone())));
+            }
+        }
         StashKind::Files(f) => more.extend(f.first().map(|f| (g::FOLDER, tr("Show in folder"), Act::Reveal(f.clone())))),
         StashKind::Text(_) => more.extend(i.link().map(|l| (g::GLOBE, tr("Open link"), Act::Url(l.into())))),
         StashKind::Code { .. } => {}
@@ -404,7 +409,13 @@ pub fn shot(ui: &mut Ui) {
         (keep.0, keep.1, Act::StashPin(i.id)),
         (g::FOLDER, tr("Show in folder"), Act::Reveal(p.into())),
         (g::EDIT, tr("Draw on it"), Act::Edit(p.into())),
-    ] {
+        // GlassIsle: the picture itself, or where it is.
+        (g::LINK, tr("Copy the path"), Act::Copy(p.into())),
+        (g::COPY, tr("Copy"), Act::StashCopy(i.id)),
+    ]
+    .into_iter()
+    .take(if cfg!(windows) { 4 } else { 6 })
+    {
         ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
     }
     foot.cut_left(8.0);

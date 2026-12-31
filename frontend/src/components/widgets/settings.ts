@@ -3,6 +3,7 @@ import type { WidgetOptions } from '../../types/widgets';
 import { ACTIVITIES, GLASS_APPS, ISLANDS, PANELS } from './catalog';
 import { same } from '../../lib/same';
 import { KINDS, startOver } from './desk';
+import { LINUX } from '../../lib/edition';
 
 /*
  * Every option of the widgets, once: where it is, what it is called and what
@@ -514,7 +515,7 @@ export interface FoundSetting {
 }
 
 /** All options, and the parts of those that are a list, for the search. */
-export const FOUND_SETTINGS: FoundSetting[] = [
+const EVERY_SETTING: FoundSetting[] = [
   ...SETTING_PAGES.flatMap(({ view, groups }) => groups.flatMap((group) => group.settings.map(({ title, words = '', hint = '' }) => ({ title, view, words: `${words} ${group.title} ${hint}` })))),
   { title: 'Make room for all widgets', view: 'widgetBar', words: 'overlap overlapping full fit shrink smaller space too many' },
   ...ISLANDS.map(({ label, hint }) => ({ title: label, view: 'widgetBar' as const, words: `bar island widget ${hint}` })),
@@ -522,3 +523,4 @@ export const FOUND_SETTINGS: FoundSetting[] = [
   ...KINDS.map(({ label, hint }) => ({ title: `Card: ${label}`, view: 'widgetDesktop' as const, words: `desktop wallpaper lock screen widget ${hint}` })),
   ...GLASS_APPS.map(({ label, hint = '' }) => ({ title: label, view: 'widgetWindows' as const, words: `glass blur transparent background ${hint}` })),
 ];
+export const FOUND_SETTINGS = EVERY_SETTING.filter(({ view }) => !LINUX || view !== 'widgetWindows');

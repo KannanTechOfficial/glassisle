@@ -17,6 +17,15 @@ use smooth_platform::downloads as os;
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// So wide is the place of an app, and so high the island they are in. Only icons larger than there are on Windows need more.
+pub fn slot(st: &State) -> f32 {
+    // In a dock of its own there is a little more air between them.
+    let air = if crate::layout::split(st) { 13.0 } else { 12.0 };
+    SLOT.max(st.cfg.bar.icon_size + air)
+}
+pub fn apps_height(st: &State) -> f32 {
+    if st.cfg.bar.icon_size > 32.0 { st.cfg.bar.icon_size + 18.0 } else { H }
+}
 /// The sprite of the mark, among those of the apps.
 pub const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -58,7 +67,11 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
+    let h = match i {
+        Island::Pill => pill_height(st),
+        Island::Apps => apps_height(st),
+        _ => H,
+    };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
@@ -66,6 +79,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
         Pill::Toast => 62.0 + st.said_more,
+        // GlassIsle: as high as those at the right of a top bar.
+        Pill::Idle | Pill::Timer | Pill::Next(..) if crate::layout::split(st) => H,
         _ => PILL_H,
     }
 }
@@ -535,13 +550,46 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 }
             };
+            // GlassIsle: a cup of coffee for the computer. It has a colour while that works.
+            #[cfg(not(windows))]
+            if shown.show_awake {
+                let label = if st.awake { tr("Let it sleep") } else { tr("Stay awake") };
+                chunk(f, label, String::new(), Act::Awake, &mut |f| f.icon(g::CUP, 16.0, if st.awake { c.accent } else { c.dim }));
+                if let Some(s) = f.ui.as_mut().and_then(|ui| ui.out.spots.last_mut()) {
+                    s.tip = Some(label.into());
+                }
+            }
             if shown.show_quick {
                 chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), quick);
             }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             if shown.show_clock {
                 let opens = st.day();
+                let large = crate::layout::split(st);
+                if large {
+                    // GlassIsle: in the corner of a top bar it is what is looked at most.
+                    f.gap(4.0);
+                    f.add(1.0, |ui, r| ui.p.fill(r.center(1.0, 18.0), 0.5, c.dim.alpha(0.35)));
+                    f.gap(3.0);
+                }
                 chunk(f, if opens == What::Day { tr("Calendar") } else { tr("Home") }, now, Act::Toggle(opens), &mut |f| {
+                    if large {
+                        let (time, wide) = (st.clock(minutes(st.now)), st.clock(20 * 60));
+                        // “PM” is not what anybody reads first.
+                        let part = |s: &str| s.rsplit_once(' ').map_or((s.to_string(), None), |(a, b)| (a.to_string(), Some(b.to_string())));
+                        let ((time, half), (wide, _)) = (part(&time), part(&wide));
+                        let month = smooth_core::i18n::month(day.m);
+                        let short = if month.is_ascii() && month.len() > 4 { month.chars().take(3).collect() } else { month.to_string() };
+                        f.text(&format!("{}, {} {}", weekday_short(day.weekday()), day.d, short), 14.5, 500, c.text);
+                        f.gap(10.0);
+                        f.sized(&time, &wide, 19.0, 700, c.text);
+                        if let Some(half) = half {
+                            f.gap(3.0);
+                            let w = f.sh.measure(&half, 12.0, 600, None).0.ceil() + 1.0;
+                            f.add(w, |ui, r| ui.text(&half, r.offset(0.0, 2.5), 12.0, 600, c.dim));
+                        }
+                        return;
+                    }
                     f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
                     f.gap(7.0);
                     f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
@@ -833,10 +881,16 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
+    let (slot, high) = (slot(st), apps_height(st));
     f.gap(5.0);
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: crate::ui::start_mark(st), badge: None, magnify: true });
+    f.add(slot, |ui, r| {
+        let a = r.center(slot - 6.0, high - 8.0);
+        // The mark has more air around it than an icon, which shows once they are large.
+        let draw = match crate::ui::start_mark(st) {
+            crate::ui::Drawn::Mark(crate::ui::Mark::Smooth) if icon > 32.0 => crate::ui::Drawn::Mark(crate::ui::Mark::Large),
+            d => d,
+        };
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, badge: None, magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, if st.cfg.bar.windows_start { Act::WindowsStart } else { Act::Toggle(What::Start) });
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
@@ -844,12 +898,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let tasks = st.tasks_on(ctx.monitor);
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
-        f.add(SLOT, |ui, r| {
+        f.add(slot, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
+            let s = ui.spot(r.center(slot - 4.0, high - 6.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
             let progress = st.progress(t);
             let far = progress.map(|p| smooth_core::i18n::percent(p.percent));
@@ -872,7 +926,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             // Utility: a file the browser is getting.
             let load = st.web_load(t);
             if let Some(load) = load {
-                let side = (icon.w + 11.0).min(38.0);
+                let side = (icon.w + 11.0).min(high - 2.0);
                 let (key, draw) = match load {
                     WebLoad::Part(share) => ("ring", Drawn::Ring(share, c.good)),
                     WebLoad::All => ("full", Drawn::Full(c.good, if c.good.r * 0.3 + c.good.g * 0.59 + c.good.b * 0.11 > 0.5 { Color::BLACK.alpha(0.86) } else { Color::WHITE })),
@@ -910,7 +964,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         });
     }
     if n < tasks.len() {
-        f.add(SLOT, |ui, r| {
+        f.add(slot, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
@@ -958,6 +1012,29 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
+        // GlassIsle: in the corner of a top bar is the app in use, and on the bare desktop the time of day.
+        Pill::Idle if crate::layout::split(st) => {
+            f.gap(9.0);
+            let app = st.wins.iter().find(|w| w.hwnd == st.front && !w.minimized).and_then(|w| st.owner.get(&w.hwnd));
+            let name = match app {
+                Some(id) => {
+                    f.add(24.0, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(24.0, 24.0)));
+                    st.app_name(id)
+                }
+                None => {
+                    let day = (6..18).contains(&(minutes(st.now) / 60));
+                    f.add(24.0, |ui, r| {
+                        ui.p.circle(r.cx(), r.cy(), 12.0, c.accent.alpha(0.16));
+                        ui.p.icon(if day { g::SUN } else { g::MOON }, r, 14.0, c.accent);
+                    });
+                    greeting(st)
+                }
+            };
+            f.gap(10.0);
+            let w = f.sh.measure(&name, 14.5, 600, None).0.ceil() + 2.0;
+            f.add(w.min(240.0), |ui, r| ui.text(&name, r, 14.5, 600, c.text));
+            f.gap(17.0);
+        }
         Pill::Idle => {
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
@@ -1093,13 +1170,21 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(11.0);
-            let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
+            let (title, sub) = (tr("Screenshot"), if st.cfg.alerts.shot_path { tr("Copied") } else { tr("Drag it anywhere") });
             let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0;
             f.add(w, |ui, r| {
                 ui.text(title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
                 ui.text(sub, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
             });
-            f.gap(20.0);
+            if let (false, Some(p)) = (cfg!(windows), item.face()) {
+                f.gap(10.0);
+                for (glyph, label, act) in [(g::COPY, tr("Copy"), Act::StashCopy(item.id)), (g::LINK, tr("Copy the path"), Act::Copy(p.into()))] {
+                    f.add(32.0, |ui, r| ui.icon_button(r.center(30.0, 30.0), glyph, label, act).tip = Some(label.into()));
+                }
+                f.gap(10.0);
+            } else {
+                f.gap(20.0);
+            }
         }
         Pill::Code => {
             let Some(k) = &st.code else { return };

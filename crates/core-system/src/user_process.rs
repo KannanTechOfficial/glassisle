@@ -405,16 +405,28 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use std::path::Path;
+    use std::process::{Command, Stdio};
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::time::Duration;
 
+    /// How it ended, once it has.
     #[derive(Debug)]
-    pub struct Child;
+    pub struct Child(Arc<(Mutex<Option<u32>>, Condvar)>);
 
     impl Child {
-        pub fn wait(&self, _timeout_ms: u32) -> Option<u32> {
-            None
+        pub fn wait(&self, timeout_ms: u32) -> Option<u32> {
+            let (ended, told) = &*self.0;
+            let ended = ended.lock().unwrap_or_else(|held| held.into_inner());
+            let time = Duration::from_millis(timeout_ms.into());
+            *told
+                .wait_timeout_while(ended, time, |ended| ended.is_none())
+                .unwrap_or_else(|held| held.into_inner())
+                .0
         }
     }
 
+    /// The app never has more rights than the user here: steps that need more
+    /// ask for the password by themselves.
     pub fn sheds_rights() -> bool {
         false
     }
@@ -423,8 +435,26 @@ mod imp {
         false
     }
 
-    pub fn spawn(_exe: &Path, _args: &[&str], _from_explorer: bool) -> Result<Child, String> {
-        Err("only supported on Windows".to_owned())
+    pub fn spawn(exe: &Path, args: &[&str], _from_explorer: bool) -> Result<Child, String> {
+        use std::os::unix::process::CommandExt;
+        let mut child = Command::new(exe)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // It lives on when the app is ended in a terminal.
+            .process_group(0)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        let ended = Arc::new((Mutex::new(None), Condvar::new()));
+        let tell = ended.clone();
+        std::thread::spawn(move || {
+            let code = child.wait().ok().and_then(|status| status.code());
+            *tell.0.lock().unwrap_or_else(|held| held.into_inner()) =
+                Some(code.map_or(1, |code| code as u32));
+            tell.1.notify_all();
+        });
+        Ok(Child(ended))
     }
 }
 

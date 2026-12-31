@@ -237,9 +237,14 @@ impl Shared {
     fn put(&self, px: &mut Pixmap, mask: Option<&Mask>, base: Transform, opacity: f32, b: &Buffer, left: impl Fn(f32) -> f32, top: f32, col: Color) {
         let (fonts, glyphs) = (&mut self.fonts.borrow_mut(), &mut self.glyphs.borrow_mut());
         let k = base.sx;
+        let mut line = None;
         for run in b.layout_runs() {
-            let from = (base.tx + left(run.line_w) * k, base.ty + (top + run.line_y) * k);
-            for g in run.glyphs {
+            // The space a line was broken at goes to the next one. There it would push the words to the right.
+            let goes_on = line.replace(run.line_i) == Some(run.line_i);
+            let blank = run.glyphs.iter().take_while(|g| goes_on && run.text.get(g.start..g.end).is_some_and(|t| t.trim().is_empty())).count();
+            let room: f32 = run.glyphs[..blank].iter().map(|g| g.w).sum();
+            let from = (base.tx + (left(run.line_w - room) - room) * k, base.ty + (top + run.line_y) * k);
+            for g in &run.glyphs[blank..] {
                 let p = g.physical(from, k);
                 self.glyph(px, mask, fonts, glyphs, p.cache_key, (p.x, p.y), col, opacity);
             }

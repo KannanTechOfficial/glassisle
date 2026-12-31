@@ -133,6 +133,7 @@ pub async fn programs_update(app: AppHandle, ids: Vec<String>) -> Result<Program
         let store = DriverStore::new(dir(&app));
         let audit = app.state::<AuditService>();
         let mut results = Vec::new();
+        let mut together = programs::update_together(&ids);
         for (index, id) in ids.iter().enumerate() {
             let program = known(id);
             let name = program.map_or_else(|| id.clone(), |program| program.name.clone());
@@ -140,7 +141,7 @@ pub async fn programs_update(app: AppHandle, ids: Vec<String>) -> Result<Program
                 Some(index as f32 / ids.len() as f32 * 100.0),
                 format!("Updating {name} ({} of {})", index + 1, ids.len()),
             );
-            let result = programs::update(id);
+            let result = together.remove(id).unwrap_or_else(|| programs::update(id));
             let (ok, message) = match result {
                 Ok(message) => (true, message),
                 Err(message) => (false, message),

@@ -106,7 +106,11 @@ fn read_wallpaper(known: Option<&str>) -> Wallpaper {
     });
     let registry =
         desktop_value(r"Control Panel\Desktop", "WallPaper").map(std::path::PathBuf::from);
-    let found = [transcoded, registry]
+    #[cfg(windows)]
+    let plasma = None;
+    #[cfg(not(windows))]
+    let plasma = os::wallpaper();
+    let found = [transcoded, registry, plasma]
         .into_iter()
         .flatten()
         .find_map(|path| {
@@ -200,6 +204,11 @@ pub fn window_apply_backdrop(
 /// Lets the browser engine give memory back while the main window can't be
 /// seen, and use what it needs once it can. The page keeps running either way.
 pub fn set_memory_target(app: &tauri::AppHandle, normal: bool) {
+    if cfg!(not(windows)) {
+        // WebKit does this by itself.
+        let _ = normal;
+        return;
+    }
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else {
         return;

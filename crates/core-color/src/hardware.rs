@@ -144,24 +144,227 @@ mod imp {
     }
 }
 
+/// Plasma gives every monitor a colour profile. A grade becomes one: its ramp
+/// is the calibration in it, and vibrance and hue move its three colours.
 #[cfg(not(windows))]
-impl Hardware for System {
-    fn displays(&mut self) -> Vec<Display> {
-        Vec::new()
+mod imp {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use super::{Control, Display, Driver, Hardware, Ramp, System};
+    use crate::profile;
+
+    const VIBRANCE: Control = Control {
+        current: 50,
+        default: 50,
+        min: 0,
+        max: 100,
+    };
+    const HUE: Control = Control {
+        current: 0,
+        default: 0,
+        min: 0,
+        max: 359,
+    };
+
+    /// What one monitor shows.
+    #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+    struct Look {
+        device: String,
+        ramp: Vec<Vec<u16>>,
+        vibrance: i32,
+        hue: i32,
     }
-    fn read_ramp(&mut self, _: &str) -> Result<Ramp, String> {
-        Err("only on Windows".to_owned())
+
+    impl Look {
+        fn plain(device: &str) -> Self {
+            Self {
+                device: device.to_owned(),
+                ramp: straight().iter().map(|channel| channel.to_vec()).collect(),
+                vibrance: VIBRANCE.default,
+                hue: HUE.default,
+            }
+        }
+
+        fn ramp(&self) -> Option<Ramp> {
+            let mut ramp: Ramp = [[0; 256]; 3];
+            for (to, from) in ramp.iter_mut().zip(&self.ramp) {
+                to.copy_from_slice(from.get(..256)?);
+            }
+            (self.ramp.len() == 3).then_some(ramp)
+        }
     }
-    fn write_ramp(&mut self, _: &str, _: &Ramp) -> Result<(), String> {
-        Err("only on Windows".to_owned())
+
+    fn straight() -> Ramp {
+        std::array::from_fn(|_| std::array::from_fn(|level| level as u16 * 257))
     }
-    fn read_driver(&mut self, _: &Display) -> Result<Driver, String> {
-        Err("only on Windows".to_owned())
+
+    /// Asked for so often while a slider moves that it is kept for a moment.
+    static LAST: Mutex<Vec<(Instant, Look)>> = Mutex::new(Vec::new());
+    const FRESH: Duration = Duration::from_secs(2);
+
+    fn folder() -> Option<PathBuf> {
+        let data = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
+        Some(data.join("glassisle/colours"))
     }
-    fn write_vibrance(&mut self, _: &Display, _: i32) -> Result<(), String> {
-        Err("only on Windows".to_owned())
+
+    fn kscreen(arguments: &[String]) -> Result<Vec<u8>, String> {
+        // Without a session it waits for one for ever.
+        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            return Err("Colours of monitors need Plasma on Wayland".to_owned());
+        }
+        let output = core_system::os::hidden_command("timeout")
+            .args(["5", "kscreen-doctor"])
+            .args(arguments)
+            .output()
+            .map_err(|error| format!("kscreen-doctor did not start: {error}"))?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err("Plasma refused these colours".to_owned())
+        }
     }
-    fn write_hue(&mut self, _: &Display, _: i32) -> Result<(), String> {
-        Err("only on Windows".to_owned())
+
+    /// The profile of that monitor now; empty without one.
+    fn profile_of(device: &str) -> Result<String, String> {
+        let said = kscreen(&["-j".to_owned()])?;
+        let value: serde_json::Value =
+            serde_json::from_slice(&said).map_err(|error| error.to_string())?;
+        value["outputs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|output| output["name"] == device)
+            .map(|output| {
+                output["iccProfilePath"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .ok_or_else(|| "This monitor is not there any more".to_owned())
+    }
+
+    fn look(device: &str) -> Result<Look, String> {
+        let kept = LAST.lock().unwrap().iter().find_map(|(at, look)| {
+            (look.device == device && at.elapsed() < FRESH).then(|| look.clone())
+        });
+        if let Some(look) = kept {
+            return Ok(look);
+        }
+        let path = profile_of(device)?;
+        let look = if path.is_empty() {
+            Look::plain(device)
+        } else if folder().is_some_and(|folder| Path::new(&path).starts_with(folder)) {
+            std::fs::read(Path::new(&path).with_extension("json"))
+                .ok()
+                .and_then(|text| serde_json::from_slice(&text).ok())
+                .filter(|look: &Look| look.ramp().is_some())
+                .unwrap_or_else(|| Look::plain(device))
+        } else {
+            return Err(
+                "This monitor has a colour profile already. Take it away in the display settings of Plasma first."
+                    .to_owned(),
+            );
+        };
+        keep(&look);
+        Ok(look)
+    }
+
+    fn keep(look: &Look) {
+        let mut last = LAST.lock().unwrap();
+        last.retain(|(_, old)| old.device != look.device);
+        last.push((Instant::now(), look.clone()));
+    }
+
+    fn show(look: &Look) -> Result<(), String> {
+        let folder = folder().ok_or("There is no folder for the colours")?;
+        let ramp = look.ramp().ok_or("These colours are damaged")?;
+        // The name of the screen is part of a file name and of a command.
+        if !look
+            .device
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err("The name of this monitor is not one Plasma uses".to_owned());
+        }
+        let set = |what: &str, value: &str| format!("output.{}.{what}.{value}", look.device);
+        if *look == Look::plain(&look.device) {
+            kscreen(&[set("iccprofile", ""), set("colorProfileSource", "sRGB")])?;
+            forget(&folder, &look.device, None);
+        } else {
+            std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+            // Another name each time: Plasma reads a profile it has only once.
+            let moment = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_millis());
+            let file = folder.join(format!("{}_{moment}.icc", look.device));
+            let saturation = 2f64.powf(f64::from(look.vibrance - 50) / 50.0);
+            let bytes = profile::write(&ramp, saturation, f64::from(look.hue));
+            std::fs::write(&file, bytes).map_err(|error| error.to_string())?;
+            let text = serde_json::to_vec(look).map_err(|error| error.to_string())?;
+            std::fs::write(file.with_extension("json"), text).map_err(|error| error.to_string())?;
+            kscreen(&[
+                set("iccprofile", &file.display().to_string()),
+                set("colorProfileSource", "ICC"),
+            ])?;
+            forget(&folder, &look.device, file.file_stem());
+        }
+        keep(look);
+        Ok(())
+    }
+
+    /// Takes away the older profiles of that monitor, which this app made.
+    fn forget(folder: &Path, device: &str, but: Option<&std::ffi::OsStr>) {
+        let start = format!("{device}_");
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let ours = entry.file_name().to_string_lossy().starts_with(&start);
+            if ours && path.file_stem() != but {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
+    impl Hardware for System {
+        fn displays(&mut self) -> Vec<Display> {
+            core_system::displays::list()
+        }
+
+        fn read_ramp(&mut self, device: &str) -> Result<Ramp, String> {
+            look(device)?
+                .ramp()
+                .ok_or_else(|| "These colours are damaged".to_owned())
+        }
+
+        fn write_ramp(&mut self, device: &str, ramp: &Ramp) -> Result<(), String> {
+            let mut look = look(device)?;
+            look.ramp = ramp.iter().map(|channel| channel.to_vec()).collect();
+            show(&look)
+        }
+
+        fn read_driver(&mut self, display: &Display) -> Result<Driver, String> {
+            let look = look(&display.device)?;
+            let now = |control: Control, current| Some(Control { current, ..control });
+            Ok(Driver {
+                vibrance: now(VIBRANCE, look.vibrance),
+                hue: now(HUE, look.hue),
+            })
+        }
+
+        fn write_vibrance(&mut self, display: &Display, value: i32) -> Result<(), String> {
+            let mut look = look(&display.device)?;
+            look.vibrance = value.clamp(VIBRANCE.min, VIBRANCE.max);
+            show(&look)
+        }
+
+        fn write_hue(&mut self, display: &Display, value: i32) -> Result<(), String> {
+            let mut look = look(&display.device)?;
+            look.hue = value.rem_euclid(360);
+            show(&look)
+        }
     }
 }

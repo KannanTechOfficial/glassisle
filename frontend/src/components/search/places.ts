@@ -2,7 +2,7 @@ import type { ViewId } from '../../types/models';
 import { SLIDERS } from '../displaycolor/controls';
 import { TOOLS } from '../widgets/features';
 import { FOUND_SETTINGS } from '../widgets/settings';
-import { STORE } from '../../lib/edition';
+import { LINUX, STORE } from '../../lib/edition';
 import { isHere } from '../app-shell/routes';
 
 /** One option on a page. The search opens the page and points at the text that reads like `title`. */
@@ -105,7 +105,7 @@ const SETTINGS: Place[] = on('settings', [
   ['Close to tray', 'background exit quit'],
   ['Start with Windows', 'autostart sign in boot launch'],
   ['Desktop notifications', 'toast alerts'],
-  ...(STORE ? [] : ADMIN),
+  ...(STORE || LINUX ? [] : ADMIN),
   ['Credits', 'fursonek smooth raphire thanks license'],
 ]);
 

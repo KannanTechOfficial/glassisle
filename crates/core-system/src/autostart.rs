@@ -12,6 +12,7 @@ pub const RUN_VALUE: &str = "WindowsAllInOneUtility";
 /// Argument passed when Windows starts the app at sign-in.
 pub const AUTOSTART_ARG: &str = "--autostart";
 
+#[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 /// Command line registered for sign-in: quoted exe plus the autostart flag.
@@ -71,12 +72,40 @@ pub fn set(enabled: bool, exe: &Path) -> Result<(), String> {
 
 #[cfg(not(windows))]
 pub fn is_enabled() -> bool {
-    false
+    // `Hidden` is how the list of the desktop, and ours, switch one off.
+    file()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .is_some_and(|text| {
+            !text
+                .lines()
+                .any(|line| line.trim().eq_ignore_ascii_case("Hidden=true"))
+        })
+}
+
+/// What the desktop starts at sign-in lies in this folder.
+#[cfg(not(windows))]
+fn file() -> Option<std::path::PathBuf> {
+    crate::startup::own_folder().map(|folder| folder.join("glassisle-utility.desktop"))
 }
 
 #[cfg(not(windows))]
-pub fn set(_enabled: bool, _exe: &Path) -> Result<(), String> {
-    Err("only supported on Windows".to_owned())
+pub fn set(enabled: bool, exe: &Path) -> Result<(), String> {
+    let file = file().ok_or("There is no home folder")?;
+    if !enabled {
+        return match std::fs::remove_file(&file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        };
+    }
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    }
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={}\nX-KDE-autostart-phase=2\n",
+        core_model::APP_NAME,
+        command_for(exe)
+    );
+    std::fs::write(file, text).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

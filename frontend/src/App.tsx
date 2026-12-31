@@ -26,7 +26,7 @@ import { useSettingsStore } from './stores/settingsStore';
 import { useUiStore } from './stores/uiStore';
 import type { SystemSnapshot } from './types/metrics';
 import type { ReadyInfo, ViewId } from './types/models';
-import { STORE } from './lib/edition';
+import { LINUX, STORE } from './lib/edition';
 import { ErrorBoundary } from './components/feedback/ErrorBoundary';
 
 const BOOT_ATTEMPTS = 8;
@@ -212,7 +212,7 @@ export function App() {
         <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
         <Toaster />
         <ChangeReview />
-        {!STORE && <UpdatePrompt />}
+        {!STORE && !LINUX && <UpdatePrompt />}
         {!STORE && <WhatsNew version={ready.version} />}
         <WidgetsAreOn />
       </div>

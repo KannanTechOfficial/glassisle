@@ -17,7 +17,10 @@ const ENGINES: [&str; 8] = ["UnrealWindow", "UnityWndClass", "Valve001", "SDL_ap
 
 /// Games are left alone: they need every frame, and some look for programs that change their windows.
 pub fn is_game(class: &str, exe: &str, known: &[String]) -> bool {
-    let exe = exe.to_lowercase();
+    let exe = exe.replace('/', "\\").to_lowercase();
+    if class.starts_with("steam_app_") {
+        return true;
+    }
     // The shop itself is not a game.
     let shop = exe.contains("\\epic games\\launcher\\") || exe.contains("\\riot games\\riot client\\");
     ENGINES.contains(&class) || !shop && GAMES.iter().any(|g| exe.contains(g)) || known.iter().any(|g| exe.ends_with(&g.to_lowercase()))

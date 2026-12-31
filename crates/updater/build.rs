@@ -14,7 +14,7 @@ fn main() {
     about
         .set_icon("../app/icons/icon.ico")
         .set_manifest(include_str!("app.manifest"))
-        .set("ProductName", "Windows All-in-One Utility")
+        .set("ProductName", "GlassIsle")
         .set("FileDescription", "Utility Updater")
         .set("CompanyName", "Tahsan Ahmed Rafat")
         .set("OriginalFilename", "utility-updater.exe")

@@ -70,7 +70,8 @@ fn kill(app: &AppHandle, pid: u32) -> Result<String, String> {
     result
 }
 
-#[tauri::command]
+// Beside the window: it may wait for a password.
+#[tauri::command(async)]
 pub fn process_set_priority(
     audit: State<'_, AuditService>,
     pid: u32,

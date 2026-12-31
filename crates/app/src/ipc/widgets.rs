@@ -39,6 +39,20 @@ const ON_EVENT: &str = "widgets://first-on";
 /// The widgets program next to the installed app. A development build uses
 /// what `cargo build --release` made in vendor/smooth.
 fn program() -> Option<PathBuf> {
+    #[cfg(not(windows))]
+    {
+        // Next to the app, else where the bar puts itself when it is set up.
+        let shipped = crate::signin::home_dir().map(|folder| folder.join(PROGRAM));
+        let own = std::env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join(".local/bin").join(PROGRAM));
+        return shipped.filter(|path| path.is_file()).or(own);
+    }
+    #[cfg(windows)]
+    program_of_windows()
+}
+
+#[cfg(windows)]
+fn program_of_windows() -> Option<PathBuf> {
     let shipped = crate::signin::home_dir()?.join(PROGRAM);
     if cfg!(debug_assertions) && !shipped.is_file() {
         let built = concat!(

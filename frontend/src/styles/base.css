@@ -11,6 +11,11 @@ body {
   background: transparent;
 }
 
+/* Windows rounds the corners of a window itself. */
+.linux:not([data-maximized]) #root {
+  clip-path: inset(0 round 14px);
+}
+
 body {
   margin: 0;
   color: var(--text);

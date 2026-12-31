@@ -66,6 +66,14 @@ pub fn open_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .find(|window| window.label == "main")
         .cloned()
         .ok_or(tauri::Error::WindowNotFound)?;
+    // To look at one page while working on it: UTILITY_PAGE=cleaner.
+    #[cfg(debug_assertions)]
+    if let Ok(page) = std::env::var("UTILITY_PAGE") {
+        LEFT_AT
+            .lock()
+            .unwrap()
+            .get_or_insert(format!("view={page}"));
+    }
     if let Some(place) = LEFT_AT.lock().unwrap().take() {
         config.url = WebviewUrl::App(PathBuf::from(format!("index.html#{place}")));
     }
@@ -182,7 +190,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         if core_model::STORE {
             "Open Desktop Utility"
         } else {
-            "Open All-in-One Utility"
+            "Open GlassIsle"
         },
         true,
         None::<&str>,

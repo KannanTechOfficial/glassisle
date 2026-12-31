@@ -37,7 +37,7 @@ import {
 import { lazy } from 'react';
 import type { ComponentType, LazyExoticComponent } from 'react';
 import type { ViewId } from '../../types/models';
-import { STORE } from '../../lib/edition';
+import { LINUX, STORE } from '../../lib/edition';
 
 export type NavIcon = ComponentType<{ size?: number; className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>;
 
@@ -104,6 +104,12 @@ const NOT_IN_THE_STORE: ViewId[] = [
   'services', 'debloat', 'startup', 'effects', 'updater', 'changelog',
   'driverScan', 'programs', 'driverComponents', 'driverBackup', 'driverTools', 'driverHistory',
 ];
+
+/**
+ * Drivers are part of the kernel there, so there are no packages of them to back up, and the updates of the app come with
+ * those of the system. No program may see the keys that are meant for another one.
+ */
+const NOT_ON_LINUX: ViewId[] = ['keyboard', 'updater', 'driverBackup', 'widgetWindows'];
 
 const EVERY_ROUTE: RouteDef[] = [
   {
@@ -337,7 +343,8 @@ const EVERY_ROUTE: RouteDef[] = [
 ];
 
 /** Whether this edition has the page. */
-export const isHere = (id: ViewId): boolean => !STORE || !NOT_IN_THE_STORE.includes(id);
+export const isHere = (id: ViewId): boolean =>
+  !(STORE && NOT_IN_THE_STORE.includes(id)) && !(LINUX && NOT_ON_LINUX.includes(id));
 
 export const ROUTES = EVERY_ROUTE.filter((route) => isHere(route.id));
 

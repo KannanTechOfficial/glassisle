@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Removes Windows All-in-One Utility, installed or portable, and nothing else."
+description = "Removes GlassIsle, installed or portable, and nothing else."
 
 [[bin]]
 name = "utility-uninstaller"

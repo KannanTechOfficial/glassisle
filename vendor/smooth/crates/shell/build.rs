@@ -7,7 +7,7 @@ fn main() {
     static_vcruntime::metabuild();
     println!("cargo:rerun-if-changed=res");
     println!("cargo:rerun-if-env-changed=UTILITY_EDITION");
-    let name = if std::env::var("UTILITY_EDITION").is_ok_and(|e| e == "store") { "Desktop Utility & Widgets" } else { "Windows All-in-One Utility" };
+    let name = if std::env::var("UTILITY_EDITION").is_ok_and(|e| e == "store") { "Desktop Utility & Widgets" } else { "GlassIsle" };
     let mut r = winresource::WindowsResource::new();
     r.set_icon("res/smooth.ico")
         .set_manifest_file("res/smooth.manifest")

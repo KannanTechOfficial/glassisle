@@ -10,7 +10,7 @@ Windows program cannot overwrite its own files.
 - **From the app.** "Update now" in the update prompt (or on the Updates
   page) starts the updater with the app's process id and quits the app. The
   updater waits for the app to exit, then updates it.
-- **On its own.** The Start menu shortcut *Update Windows All-in-One Utility*
+- **On its own.** The Start menu shortcut *Update GlassIsle*
   (installed copies) or double-clicking it in the portable folder checks for an
   update directly. If the app is open, it asks you to close it first.
 

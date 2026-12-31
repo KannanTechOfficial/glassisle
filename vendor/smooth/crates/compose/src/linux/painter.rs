@@ -38,22 +38,23 @@ pub struct Bitmap {
     /// Premultiplied BGRA.
     pub bgra: Vec<u8>,
     /// As it was painted last: a smaller one looks better than leaving out dots, and it is quicker.
-    ready: RefCell<Option<Rc<Pixmap>>>,
+    /// In the sizes it was last shown in: the same icon is in the dock and in a panel.
+    ready: RefCell<Vec<Rc<Pixmap>>>,
 }
 
 impl Bitmap {
     pub fn new(w: u32, h: u32, bgra: Vec<u8>) -> Rc<Bitmap> {
         assert_eq!(bgra.len(), (w * h * 4) as usize);
-        Rc::new(Bitmap { w, h, bgra, ready: RefCell::new(None) })
+        Rc::new(Bitmap { w, h, bgra, ready: RefCell::new(vec![]) })
     }
     /// Let go of the copy the painter has. Painted again, it gets a new one.
     pub fn unload(&self) {
-        self.ready.borrow_mut().take();
+        self.ready.borrow_mut().clear();
     }
     /// The picture in `w` by `h` dots, never larger than it is.
     fn sized(&self, w: u32, h: u32) -> Option<Rc<Pixmap>> {
         let (w, h) = (w.clamp(1, self.w.max(1)), h.clamp(1, self.h.max(1)));
-        if let Some(p) = self.ready.borrow().as_ref().filter(|p| (p.width(), p.height()) == (w, h)) {
+        if let Some(p) = self.ready.borrow().iter().find(|p| (p.width(), p.height()) == (w, h)) {
             return Some(p.clone());
         }
         let mut p = Pixmap::new(w, h)?;
@@ -96,7 +97,11 @@ impl Bitmap {
             }
         }
         let p = Rc::new(p);
-        *self.ready.borrow_mut() = Some(p.clone());
+        let mut ready = self.ready.borrow_mut();
+        if ready.len() > 3 {
+            ready.remove(0);
+        }
+        ready.push(p.clone());
         Some(p)
     }
 }

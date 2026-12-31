@@ -209,8 +209,11 @@ fn small<R: std::io::BufRead + std::io::Seek>(r: image::ImageReader<R>, max: u32
 }
 /// A drawing, as large as asked for.
 pub fn svg(path: &str, size: u32) -> Option<Pixels> {
+    svg_text(&std::fs::read(path).ok()?, size)
+}
+pub fn svg_text(text: &[u8], size: u32) -> Option<Pixels> {
     use resvg::{tiny_skia, usvg};
-    let tree = usvg::Tree::from_data(&std::fs::read(path).ok()?, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
+    let tree = usvg::Tree::from_data(text, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
     let k = size as f32 / tree.size().width().max(tree.size().height());
     let mut px = tiny_skia::Pixmap::new(size, size)?;
     let at = tiny_skia::Transform::from_scale(k, k).post_translate((size as f32 - tree.size().width() * k) / 2.0, (size as f32 - tree.size().height() * k) / 2.0);

@@ -3,7 +3,7 @@
 ## Installing
 
 - **Installer:** download `windows-all-in-one-utility-x.y.z-setup.exe` from the
-  [Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/releases) page.
+  [Releases](https://github.com/KannanTechOfficial/glassisle/releases) page.
   It installs for the current user (no administrator prompt needed).
 - **Portable:** download the `.zip`, extract anywhere and run the `.exe`.
 

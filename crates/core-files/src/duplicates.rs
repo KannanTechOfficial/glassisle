@@ -120,6 +120,24 @@ fn regroup(
         .collect()
 }
 
+/// Two names of one file take the space only once.
+#[cfg(unix)]
+fn without_links(mut files: Vec<FileInfo>) -> Vec<FileInfo> {
+    use std::os::unix::fs::MetadataExt;
+    if files.len() > 1 {
+        let mut seen = std::collections::HashSet::new();
+        files.retain(|file| {
+            std::fs::symlink_metadata(&file.path)
+                .is_ok_and(|meta| seen.insert((meta.dev(), meta.ino())))
+        });
+    }
+    files
+}
+#[cfg(not(unix))]
+fn without_links(files: Vec<FileInfo>) -> Vec<FileInfo> {
+    files
+}
+
 /// Finds byte-identical files of at least `min_size` bytes under `root`.
 /// Windows-owned folders at the drive root are never searched.
 pub fn find_duplicates(
@@ -164,6 +182,7 @@ pub fn find_duplicates(
         .into_inner()
         .unwrap()
         .into_values()
+        .map(without_links)
         .filter(|files| files.len() > 1)
         .collect();
     let total: u64 = candidates.iter().map(|files| files.len() as u64).sum();
@@ -289,6 +308,15 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn within_root_check_on_linux() {
+        let root = Path::new("/home/me");
+        assert!(all_within(root, &[PathBuf::from("/home/me/a.txt")]));
+        assert!(!all_within(root, &[PathBuf::from("/home/me2/a.txt")]));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn within_root_check() {
         let root = Path::new(r"C:\Users\me");

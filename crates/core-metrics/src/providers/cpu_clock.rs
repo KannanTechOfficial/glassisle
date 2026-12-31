@@ -71,13 +71,27 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    pub struct CpuClock;
+    /// The files in which the kernel says how fast each processor runs.
+    pub struct CpuClock(Vec<std::path::PathBuf>);
     impl CpuClock {
         pub fn open() -> Option<Self> {
-            None
+            let files: Vec<_> = std::fs::read_dir("/sys/devices/system/cpu")
+                .ok()?
+                .flatten()
+                .map(|entry| entry.path().join("cpufreq/scaling_cur_freq"))
+                .filter(|file| file.is_file())
+                .collect();
+            (!files.is_empty()).then_some(Self(files))
         }
+        /// The mean of all, as the Task Manager of Windows shows it.
         pub fn current_mhz(&mut self, _base_mhz: u64) -> Option<u32> {
-            None
+            let all: Vec<u64> = self
+                .0
+                .iter()
+                .filter_map(|file| std::fs::read_to_string(file).ok()?.trim().parse().ok())
+                .collect();
+            let count = u64::try_from(all.len()).ok().filter(|count| *count > 0)?;
+            u32::try_from(all.iter().sum::<u64>() / count / 1000).ok()
         }
     }
 }

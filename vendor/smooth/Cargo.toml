@@ -73,3 +73,39 @@ incremental = true
 [profile.linux]
 inherits = "release"
 opt-level = 3
+# On all cores: one unit for everything takes minutes on a single one, and is hardly faster to use.
+lto = false
+codegen-units = 16
+incremental = true
+
+# What is given to people: small and fast, and it may take its minutes.
+[profile.final]
+inherits = "linux"
+lto = "fat"
+codegen-units = 1
+incremental = false
+# Only what paints and measures has to be fast.
+[profile.final.package."*"]
+opt-level = "s"
+[profile.final.package.tiny-skia]
+opt-level = 3
+[profile.final.package.tiny-skia-path]
+opt-level = 3
+[profile.final.package.cosmic-text]
+opt-level = 3
+[profile.final.package.swash]
+opt-level = 3
+[profile.final.package.ttf-parser]
+opt-level = 3
+[profile.final.package.fontdb]
+opt-level = 3
+[profile.final.package.zune-jpeg]
+opt-level = 3
+[profile.final.package.png]
+opt-level = 3
+[profile.final.package.fdeflate]
+opt-level = 3
+[profile.final.package.miniz_oxide]
+opt-level = 3
+[profile.final.package.image]
+opt-level = 3

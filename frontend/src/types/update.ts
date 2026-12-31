@@ -37,7 +37,7 @@ export interface UpdaterInfo {
   updaterAvailable: boolean;
 }
 
-export const RELEASES_URL = 'https://github.com/rafatahmed210907/desktopsoftware-claude/releases/latest';
+export const RELEASES_URL = 'https://github.com/KannanTechOfficial/glassisle/releases/latest';
 
 export const INSTALL_KIND_LABEL: Record<InstallKind, string> = {
   installed: 'Installed for this user',

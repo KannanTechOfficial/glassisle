@@ -465,7 +465,49 @@ pub fn together(s: String) -> String {
 }
 
 pub fn tr(en: &'static str) -> &'static str {
-    current().texts().one.get(en).copied().unwrap_or(en)
+    let t = current().texts().one.get(en).copied().unwrap_or(en);
+    if cfg!(target_os = "linux") && en.contains("Windows") {
+        return plasma::said(en, t);
+    }
+    t
+}
+/// Elsewhere the desktop has another name. Every language keeps the one of Windows as it is, so it can be put in its place.
+mod plasma {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    /// Here it means the windows of programs, or a name.
+    const KEPT: [&str; 2] = ["Windows with glass open with a spring", "Part of Windows All-in-One Utility, which also brings new versions"];
+    static SAID: Mutex<Option<HashMap<(&'static str, &'static str), &'static str>>> = Mutex::new(None);
+
+    pub fn swap(en: &str, t: &str) -> String {
+        // The key is called Meta there.
+        let t = if en.contains("Windows key") { t.replacen("Windows", "Meta", 1) } else { t.to_string() };
+        // Only this one has both, and begins with the windows of programs.
+        if en.starts_with("Windows of these apps") {
+            return match t.rfind("Windows") {
+                Some(at) => format!("{}Plasma{}", &t[..at], &t[at + 7..]),
+                None => t,
+            };
+        }
+        t.replace("Windows", "Plasma")
+    }
+    /// Each is made once for each language and then stays: there are about fifty.
+    pub fn said(en: &'static str, t: &'static str) -> &'static str {
+        if KEPT.contains(&en) {
+            return t;
+        }
+        let mut all = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        all.get_or_insert_default().entry((en, t)).or_insert_with(|| swap(en, t).leak())
+    }
+}
+#[cfg(test)]
+#[test]
+fn the_desktop_is_called_by_its_name() {
+    assert_eq!(plasma::swap("Start with Windows", "Mit Windows starten"), "Mit Plasma starten");
+    assert_eq!(plasma::swap("Windows key and Alt+Tab", "Windows-Taste und Alt+Tab"), "Meta-Taste und Alt+Tab");
+    let both = "Windows of these apps stay out of the bar and Alt+Tab, as in Windows. Switch on the ones you miss.";
+    assert_eq!(plasma::swap(both, both), "Windows of these apps stay out of the bar and Alt+Tab, as in Plasma. Switch on the ones you miss.");
 }
 /// The English text behind one that `tr` gave out, or nothing if it is English already.
 pub fn english(shown: &str) -> Option<&'static str> {

@@ -41,6 +41,19 @@ pub const ULTIMATE_PERFORMANCE_GUID: &str = "e9a42b02-d5df-448d-aa00-03f14749eb6
 
 /// Lists all power plans, marking the active one.
 pub fn list() -> Vec<PowerPlan> {
+    #[cfg(not(windows))]
+    return crate::os::hidden_command("powerprofilesctl")
+        .arg("list")
+        .env("LC_ALL", "C")
+        .output()
+        .map(|output| profiles(&String::from_utf8_lossy(&output.stdout)))
+        .unwrap_or_default();
+    #[cfg(windows)]
+    list_of_windows()
+}
+
+#[cfg(windows)]
+fn list_of_windows() -> Vec<PowerPlan> {
     let Ok(output) = crate::os::hidden_command(crate::os::windows_tool("powercfg"))
         .arg("/L")
         .output()
@@ -100,7 +113,49 @@ fn active_from_windows() -> Option<String> {
 
 #[cfg(not(windows))]
 fn active_from_windows() -> Option<String> {
-    None
+    let output = crate::os::hidden_command("powerprofilesctl")
+        .arg("get")
+        .output()
+        .ok()?;
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    PROFILES
+        .iter()
+        .find(|profile| profile.1 == name)
+        .map(|profile| profile.0.to_owned())
+}
+
+/// The power profiles of Linux, each under the number of the plan of Windows
+/// that is meant for the same.
+#[cfg(not(windows))]
+const PROFILES: [(&str, &str, &str); 3] = [
+    (
+        "a1841308-3541-4fab-bc81-f71556f20b4a",
+        "power-saver",
+        "Power saver",
+    ),
+    (BALANCED_GUID, "balanced", "Balanced"),
+    (
+        "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+        "performance",
+        "High performance",
+    ),
+];
+
+#[cfg(not(windows))]
+fn profiles(text: &str) -> Vec<PowerPlan> {
+    PROFILES
+        .iter()
+        .filter_map(|(guid, id, name)| {
+            let line = text
+                .lines()
+                .find(|line| line.trim_start_matches(['*', ' ']) == format!("{id}:"))?;
+            Some(PowerPlan {
+                guid: (*guid).to_owned(),
+                name: (*name).to_owned(),
+                active: line.trim_start().starts_with('*'),
+            })
+        })
+        .collect()
 }
 
 /// GUID of the currently active plan.
@@ -120,6 +175,27 @@ pub fn set_active(guid: &str) -> Result<(), String> {
     if !is_guid(guid) {
         return Err(format!("invalid power plan id: {guid}"));
     }
+    #[cfg(not(windows))]
+    {
+        let profile = PROFILES
+            .iter()
+            .find(|profile| profile.0 == guid)
+            .ok_or("This computer has no such power profile")?;
+        let output = crate::os::hidden_command("powerprofilesctl")
+            .args(["set", profile.1])
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+        }
+        return Ok(());
+    }
+    #[cfg(windows)]
+    activate_in_windows(guid)
+}
+
+#[cfg(windows)]
+fn activate_in_windows(guid: &str) -> Result<(), String> {
     let status = crate::os::hidden_command(crate::os::windows_tool("powercfg"))
         .args(["/S", guid])
         .status()
@@ -133,6 +209,11 @@ pub fn set_active(guid: &str) -> Result<(), String> {
 
 /// Restores the Ultimate Performance plan and returns its GUID.
 pub fn enable_ultimate_performance() -> Result<(), String> {
+    if cfg!(not(windows)) {
+        return Err(
+            "Linux has no Ultimate Performance plan; High performance is its fastest".to_owned(),
+        );
+    }
     let status = crate::os::hidden_command(crate::os::windows_tool("powercfg"))
         .args(["-duplicatescheme", ULTIMATE_PERFORMANCE_GUID])
         .status()
@@ -192,6 +273,8 @@ fn save_removed(dir: &Path, plans: &[RemovedPlan]) -> Result<(), String> {
 pub fn removal_blocker(guid: &str, active: Option<&str>) -> Option<&'static str> {
     if !is_guid(guid) {
         Some("That isn't a power plan id")
+    } else if cfg!(all(not(windows), not(test))) {
+        Some("The power profiles belong to the computer and can't be removed")
     } else if guid.eq_ignore_ascii_case(BALANCED_GUID) {
         Some("Balanced is the plan Windows falls back to, so it stays")
     } else if active.is_some_and(|active| active.eq_ignore_ascii_case(guid)) {
@@ -270,6 +353,19 @@ mod tests {
         assert!(plans[2].active);
         assert_eq!(plans[1].name, "High performance");
         assert_eq!(plans[2].guid, ULTIMATE_PERFORMANCE_GUID);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn reads_the_profiles_of_linux() {
+        let text = "* performance:\n    CpuDriver:\tintel_pstate\n    Degraded:   no\n\n  balanced:\n    CpuDriver:\tintel_pstate\n";
+        let plans = profiles(text);
+        assert_eq!(plans.len(), 2);
+        assert_eq!(
+            (plans[0].name.as_str(), plans[0].active),
+            ("Balanced", false)
+        );
+        assert!(plans[1].active);
     }
 
     #[test]

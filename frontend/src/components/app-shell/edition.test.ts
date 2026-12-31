@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../lib/edition', () => ({ STORE: true, APP_NAME: 'Desktop Utility & Widgets', SHORT_NAME: 'Desktop Utility' }));
+vi.mock('../../lib/edition', () => ({ LINUX: false, STORE: true, APP_NAME: 'Desktop Utility & Widgets', SHORT_NAME: 'Desktop Utility' }));
 
 describe('the edition for the Microsoft Store', () => {
   it('has no page that needs an administrator, writes to the registry, or offers updates', async () => {

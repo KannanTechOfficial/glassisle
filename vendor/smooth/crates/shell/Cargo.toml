@@ -19,6 +19,8 @@ required-features = ["linux"]
 
 [features]
 linux = []
+# Presses keys and clicks, for tries in a session of their own.
+hands = ["linux"]
 
 [dependencies]
 smooth-core.workspace = true
@@ -36,6 +38,9 @@ windows-numerics.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop", "xkbcommon"] }
 wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
+# Utility: for screen readers.
+accesskit = "0.25"
+accesskit_unix = "0.24"
 
 [build-dependencies]
 # Utility: so that it also starts on a PC without the Visual C++ runtime.

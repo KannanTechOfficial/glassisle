@@ -15,7 +15,7 @@ import { useRendering } from './rendering';
 import { WidgetsFrame } from './WidgetsFrame';
 import { WidgetTile } from './WidgetTile';
 
-const SOURCE = 'https://github.com/rafatahmed210907/desktopsoftware-claude/tree/main/vendor/smooth';
+const SOURCE = 'https://github.com/KannanTechOfficial/glassisle/tree/main/vendor/smooth';
 
 /** One thing the widgets can do. */
 function Feature({ icon: Icon, name, what, state, fresh }: Pick<Tool, 'icon' | 'name' | 'what'> & { state?: { on: boolean; text: string }; fresh?: string | undefined }) {

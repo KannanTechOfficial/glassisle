@@ -67,8 +67,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(if st.cfg.bar.icons.contains_key(id) {
                 i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone()))
-            } else if cfg!(not(windows)) {
-                None
             } else {
                 i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone()))
             });
@@ -86,8 +84,19 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::Note(id) => {
             let Some(n) = st.notes.iter().find(|n| n.id == *id) else { return vec![] };
             let app = n.aumid.clone();
-            vec![
-                i(g::WINDOW, tr("Open"), Act::NoteOpen(*id)),
+            let mut v = vec![i(g::WINDOW, tr("Open"), Act::NoteOpen(*id))];
+            #[cfg(not(windows))]
+            v.extend(smooth_platform::notify::buttons(*id).iter().enumerate().map(|(k, b)| i(g::CHECK, b, Act::NoteButton(*id, k))));
+            // GlassIsle: what it says, and the file it is about.
+            if cfg!(not(windows)) {
+                let all: Vec<&str> = [n.title.as_str(), n.body.as_str()].into_iter().filter(|t| !t.is_empty()).collect();
+                v.push(i(g::COPY, tr("Copy"), Act::Copy(all.join("\n"))));
+                if let Some(f) = note_file(n) {
+                    v.push(i(g::LINK, tr("Copy the path"), Act::Copy(f.clone())));
+                    v.push(i(g::FOLDER, tr("Show in folder"), Act::Reveal(f)));
+                }
+            }
+            v.extend([
                 i(g::CLOSE, tr("Dismiss"), Act::NoteDismiss(*id)),
                 None,
                 // What the settings list under "Muted", where it can be taken back.
@@ -100,7 +109,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                         }
                     })),
                 ),
-            ]
+            ]);
+            v
         }
         Menu::StartApp(id) | Menu::AllApp(id) => {
             let all = matches!(m, Menu::AllApp(_));
@@ -165,7 +175,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::ADD, tr("New app folder on the desktop"), Act::Desk(crate::desk::Do::NewFolder(String::new(), vec![]))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Open(What::Widget(smooth_core::config::Island::TaskManager))),
-                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
+                i(g::RESTART, if cfg!(windows) { tr("Restart Explorer") } else { tr("Restart Plasma") }, Act::RestartExplorer),
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
@@ -271,6 +281,19 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             rows.push(i(glyph, label, super::quick::toggle_pin(key.clone())));
             rows
         }
+        #[cfg(not(windows))]
+        Menu::Program(key, rows) => {
+            let sign = |r: &smooth_platform::tray::Row| match r {
+                r if r.more => g::MORE,
+                r if r.ticked == Some(true) => g::CHECK,
+                _ => NONE,
+            };
+            let one = |r: &smooth_platform::tray::Row| match r {
+                r if r.label.is_empty() => None,
+                r => i(sign(r), &r.label, if r.on { Act::TrayPick(key.clone(), r.id, r.more) } else { Act::None }),
+            };
+            rows.iter().map(one).collect()
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];
@@ -278,6 +301,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
             }
             rows
+        }
+        Menu::Shots => {
+            let line = |path: bool, label: &str| i(if st.cfg.alerts.shot_path == path { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.alerts.shot_path = path)));
+            vec![i(g::PICTURE, tr("Screenshot"), Act::Url("ms-screenclip:".into())), None, line(false, tr("Copy")), line(true, tr("Copy the path"))]
         }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
@@ -296,7 +323,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 }
                 StashKind::Text(_) if x.link().is_some() => v.extend(x.link().map(|l| i(g::GLOBE, tr("Open link"), Act::Url(l.into())))),
                 StashKind::Image(p) => {
-                    v.extend([i(g::WINDOW, tr("Open"), Act::Url(p.clone())), i(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))])
+                    v.extend([i(g::WINDOW, tr("Open"), Act::Url(p.clone())), i(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]);
+                    if cfg!(not(windows)) {
+                        v.push(i(g::LINK, tr("Copy the path"), Act::Copy(p.clone())));
+                    }
                 }
                 _ => {}
             }
@@ -307,6 +337,20 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
     }
+}
+
+/// GlassIsle: the file a notification is about, or whose path it says.
+pub fn note_file(n: &smooth_platform::notify::Note) -> Option<String> {
+    if let Some(smooth_core::toast::Click::Open(f)) = &n.click {
+        if f.starts_with('/') {
+            return Some(f.clone());
+        }
+    }
+    let whole = n.body.trim();
+    let there = |f: &str| f.starts_with('/') && f.len() > 1 && std::path::Path::new(f).is_file();
+    // With spaces in it, or somewhere in a sentence.
+    let word = || whole.split_whitespace().map(|w| w.trim_matches(['"', '\'', ',', '(', ')'])).find(|w| there(w));
+    Some(whole).filter(|w| there(w)).or_else(word).map(String::from)
 }
 
 /// Utility: a private window, for apps that are browsers.
@@ -362,7 +406,7 @@ fn task(st: &State, key: &Key) -> Vec<Option<Item>> {
             v.extend(taskman::end(st, key).map(|a| bad(g::STOP, tr("End task"), a)));
             v.extend(taskman::end_tree(st, key).map(|a| bad(g::STOP, tr("End process tree"), a)));
             if all.iter().any(|p| smooth_platform::wins::is_shell(p.pid)) {
-                v.push(i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer));
+                v.push(i(g::RESTART, if cfg!(windows) { tr("Restart Explorer") } else { tr("Restart Plasma") }, Act::RestartExplorer));
             }
             v.push(None);
             let which: Vec<Which> = all.iter().map(|p| (p.pid, p.created)).collect();

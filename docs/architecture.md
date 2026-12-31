@@ -2,7 +2,7 @@
 
 ## Overview
 
-Windows All-in-One Utility is a lightweight native desktop app written in **Rust**:
+GlassIsle is a lightweight native desktop app written in **Rust**:
 a **GPUI** UI (the GPU-accelerated framework from [Zed](https://zed.dev), rendering
 with Direct3D 11) on top of a plain Rust service layer. There is no WebView, no
 JavaScript runtime and no bundled browser engine.

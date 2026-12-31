@@ -42,6 +42,7 @@ pub struct Original {
     effects: BTreeMap<String, Option<u32>>,
 }
 
+#[cfg(windows)]
 /// What Windows switches itself when it is asked to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Setting {
@@ -55,6 +56,7 @@ enum Setting {
     FontSmoothing,
 }
 
+#[cfg(windows)]
 /// Where an effect is stored.
 #[derive(Clone, Copy)]
 enum Source {
@@ -70,6 +72,7 @@ enum Source {
     Dwm { value: &'static str },
 }
 
+#[cfg(windows)]
 struct EffectDef {
     id: &'static str,
     label: &'static str,
@@ -77,11 +80,16 @@ struct EffectDef {
     source: Source,
 }
 
+#[cfg(windows)]
 const DWM: &str = r"Software\Microsoft\Windows\DWM";
+#[cfg(windows)]
 const EXPLORER_ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+#[cfg(windows)]
 const VISUAL_EFFECTS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects";
+#[cfg(windows)]
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
+#[cfg(windows)]
 /// Curated set of documented Performance Options toggles.
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
@@ -180,11 +188,7 @@ pub fn read() -> VisualEffectsState {
     }
     #[cfg(not(windows))]
     {
-        VisualEffectsState {
-            mode: 0,
-            effects: Vec::new(),
-            restorable: false,
-        }
+        plasma::read()
     }
 }
 
@@ -198,8 +202,8 @@ pub fn set_mode(mode: u32) -> Result<VisualEffectsState, String> {
     }
     #[cfg(not(windows))]
     {
-        let _ = mode;
-        Err("visual effects are only supported on Windows".to_owned())
+        plasma::set_mode(mode)?;
+        Ok(read())
     }
 }
 
@@ -211,10 +215,7 @@ pub fn original() -> Original {
     }
     #[cfg(not(windows))]
     {
-        Original {
-            mode: None,
-            effects: BTreeMap::new(),
-        }
+        plasma::original()
     }
 }
 
@@ -227,8 +228,8 @@ pub fn restore(original: &Original) -> Result<VisualEffectsState, String> {
     }
     #[cfg(not(windows))]
     {
-        let _ = original;
-        Err("visual effects are only supported on Windows".to_owned())
+        plasma::restore(original)?;
+        Ok(read())
     }
 }
 
@@ -241,8 +242,300 @@ pub fn set_effect(id: &str, enabled: bool) -> Result<VisualEffectsState, String>
     }
     #[cfg(not(windows))]
     {
-        let _ = (id, enabled);
-        Err("visual effects are only supported on Windows".to_owned())
+        plasma::set_effect(id, enabled)?;
+        Ok(read())
+    }
+}
+
+/// The same on Plasma: the effects of KWin and the settings of KDE.
+#[cfg(not(windows))]
+mod plasma {
+    use super::{Original, VisualEffect, VisualEffectsState};
+    use crate::os::{hidden_command, plasma as get};
+    use std::collections::BTreeMap;
+
+    enum Source {
+        /// Effects of KWin that are switched together, and whether they are on
+        /// when nothing is set.
+        Kwin(&'static [&'static str], bool),
+        /// A value of `kdeglobals`, and how it is written when it is on and off.
+        Kde(&'static str, &'static str, [&'static str; 2]),
+    }
+
+    /// Id, label, description and where it is.
+    type Effect = (&'static str, &'static str, &'static str, Source);
+
+    const EFFECTS: &[Effect] = &[
+        (
+            "animations",
+            "Animate controls and elements inside windows",
+            "Fades and slides inside dialogs and menus.",
+            Source::Kde("KDE", "AnimationDurationFactor", ["1", "0"]),
+        ),
+        (
+            "animate-windows",
+            "Animate windows when opening and closing",
+            "Windows glide or grow into view.",
+            Source::Kwin(&["glide", "scale", "fade"], true),
+        ),
+        (
+            "minimize",
+            "Animate windows when minimizing",
+            "Windows shrink into the bar.",
+            Source::Kwin(&["magiclamp", "squash"], true),
+        ),
+        (
+            "fade-menus",
+            "Fade or slide menus into view",
+            "Menus fade in instead of appearing instantly.",
+            Source::Kwin(&["fadingpopups"], true),
+        ),
+        (
+            "slide-popups",
+            "Slide panels and notifications into view",
+            "What belongs to an edge of the screen slides out of it.",
+            Source::Kwin(&["slidingpopups", "slidingnotifications"], true),
+        ),
+        (
+            "desktops",
+            "Slide between virtual desktops",
+            "Changing the desktop moves its windows.",
+            Source::Kwin(&["slide"], true),
+        ),
+        (
+            "dialogs",
+            "Dim the window behind a dialog",
+            "The window a dialog belongs to steps back.",
+            Source::Kwin(&["dialogparent"], true),
+        ),
+        (
+            "transparency",
+            "Transparency effects",
+            "Blurs what lies behind translucent surfaces.",
+            Source::Kwin(&["blur"], true),
+        ),
+        (
+            "wobbly",
+            "Wobbly windows",
+            "Windows bend while you move them.",
+            Source::Kwin(&["wobblywindows"], false),
+        ),
+        (
+            "translucent-moving",
+            "Make windows translucent while dragging",
+            "You see what lies below while you move a window.",
+            Source::Kwin(&["translucency"], false),
+        ),
+        (
+            "font-smoothing",
+            "Smooth edges of screen fonts",
+            "Anti-aliasing for text.",
+            Source::Kde("General", "XftAntialias", ["true", "false"]),
+        ),
+    ];
+
+    /// Of those effects that do the same, only one is meant to be on.
+    fn usual(name: &str) -> bool {
+        !matches!(
+            name,
+            "glide" | "fade" | "magiclamp" | "wobblywindows" | "translucency"
+        )
+    }
+
+    fn kwin(name: &str) -> Option<bool> {
+        get("kwinrc", &["Plugins"], &format!("{name}Enabled")).map(|value| value == "true")
+    }
+
+    fn is_on(source: &Source) -> bool {
+        match source {
+            Source::Kwin(names, _) => names
+                .iter()
+                .any(|name| kwin(name).unwrap_or_else(|| usual(name))),
+            Source::Kde(group, key, [_, off]) => {
+                get("kdeglobals", &[group], key).is_none_or(|value| value != *off)
+            }
+        }
+    }
+
+    pub fn read() -> VisualEffectsState {
+        let effects: Vec<VisualEffect> = EFFECTS
+            .iter()
+            .map(|(id, label, description, source)| VisualEffect {
+                id,
+                label,
+                description,
+                enabled: is_on(source),
+            })
+            .collect();
+        let is = |wanted: fn(&Source) -> bool| {
+            effects
+                .iter()
+                .zip(EFFECTS)
+                .all(|(effect, def)| effect.enabled == wanted(&def.3))
+        };
+        let mode = if is(|_| false) {
+            2
+        } else if is(standard) {
+            1
+        } else {
+            3
+        };
+        VisualEffectsState {
+            mode,
+            effects,
+            restorable: false,
+        }
+    }
+
+    /// Whether it is on where nobody changed anything.
+    fn standard(source: &Source) -> bool {
+        match source {
+            Source::Kwin(_, on) => *on,
+            Source::Kde(..) => true,
+        }
+    }
+
+    fn write(file: &str, group: &str, key: &str, value: Option<&str>) -> Result<(), String> {
+        let mut command = hidden_command("kwriteconfig6");
+        command.args(["--notify", "--file", file, "--group", group, "--key", key]);
+        match value {
+            Some(value) => command.arg(value),
+            None => command.arg("--delete"),
+        };
+        match command.status() {
+            Ok(status) if status.success() => Ok(()),
+            Ok(_) => Err("KDE did not take the setting".to_owned()),
+            Err(error) => Err(format!("The settings of KDE were not found: {error}")),
+        }
+    }
+
+    /// KWin loads and unloads the effect at once.
+    fn tell(name: &str, on: bool) {
+        let _ = hidden_command("busctl")
+            .args([
+                "--user",
+                "call",
+                "org.kde.KWin",
+                "/Effects",
+                "org.kde.kwin.Effects",
+                if on { "loadEffect" } else { "unloadEffect" },
+                "s",
+                name,
+            ])
+            .output();
+    }
+
+    fn put(source: &Source, on: bool) -> Result<(), String> {
+        match source {
+            Source::Kwin(names, _) => {
+                if on == is_on(source) {
+                    return Ok(());
+                }
+                for name in *names {
+                    // On: the one that is meant to be. Off: every one of them.
+                    let on = on && (usual(name) || names.len() == 1);
+                    write(
+                        "kwinrc",
+                        "Plugins",
+                        &format!("{name}Enabled"),
+                        Some(if on { "true" } else { "false" }),
+                    )?;
+                    tell(name, on);
+                }
+                Ok(())
+            }
+            Source::Kde(group, key, [yes, no]) => {
+                if on == is_on(source) {
+                    return Ok(());
+                }
+                write("kdeglobals", group, key, Some(if on { yes } else { no }))
+            }
+        }
+    }
+
+    pub fn set_effect(id: &str, on: bool) -> Result<(), String> {
+        let effect = EFFECTS
+            .iter()
+            .find(|effect| effect.0 == id)
+            .ok_or_else(|| format!("unknown effect: {id}"))?;
+        put(&effect.3, on)
+    }
+
+    pub fn set_mode(mode: u32) -> Result<(), String> {
+        // Custom keeps everything as it is.
+        if mode == 3 {
+            return Ok(());
+        }
+        EFFECTS
+            .iter()
+            .try_for_each(|effect| put(&effect.3, mode != 2 && standard(&effect.3)))
+    }
+
+    /// Each value under file, group and key. A number is all that fits, so the
+    /// speed of animations is kept in thousandths.
+    pub fn original() -> Original {
+        let mut effects = BTreeMap::new();
+        for effect in EFFECTS {
+            match &effect.3 {
+                Source::Kwin(names, _) => {
+                    for name in *names {
+                        effects.insert(format!("kwin/{name}"), kwin(name).map(u32::from));
+                    }
+                }
+                Source::Kde(group, key, _) => {
+                    let value = get("kdeglobals", &[group], key).and_then(|value| match &*value {
+                        "true" => Some(1),
+                        "false" => Some(0),
+                        number => number.parse::<f64>().ok().map(|n| (n * 1000.0) as u32),
+                    });
+                    effects.insert(format!("kde/{group}/{key}"), value);
+                }
+            }
+        }
+        Original {
+            mode: None,
+            effects,
+        }
+    }
+
+    pub fn restore(original: &Original) -> Result<(), String> {
+        for (place, value) in &original.effects {
+            if let Some(name) = place.strip_prefix("kwin/") {
+                let text = value.map(|value| if value == 0 { "false" } else { "true" });
+                write("kwinrc", "Plugins", &format!("{name}Enabled"), text)?;
+                tell(name, value.map_or_else(|| usual(name), |value| value != 0));
+            } else if let Some((group, key)) = place
+                .strip_prefix("kde/")
+                .and_then(|place| place.split_once('/'))
+            {
+                let text = value.map(|value| match (key, value) {
+                    ("XftAntialias", 0) => "false".to_owned(),
+                    ("XftAntialias", _) => "true".to_owned(),
+                    (_, value) => (f64::from(value) / 1000.0).to_string(),
+                });
+                write("kdeglobals", group, key, text.as_deref())?;
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn every_effect_has_its_own_name() {
+            let mut ids: Vec<_> = EFFECTS.iter().map(|effect| effect.0).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            assert_eq!(ids.len(), EFFECTS.len());
+            // Whoever switches a group on gets something for it.
+            for effect in EFFECTS {
+                if let Source::Kwin(names, _) = effect.3 {
+                    assert!(names.len() == 1 || names.iter().any(|name| usual(name)));
+                }
+            }
+        }
     }
 }
 
@@ -538,7 +831,7 @@ mod tests {
     #[test]
     fn effect_ids_are_unique_and_documented() {
         let mut ids = std::collections::HashSet::new();
-        for effect in EFFECTS {
+        for effect in read().effects {
             assert!(ids.insert(effect.id));
             assert!(!effect.label.is_empty());
             assert!(!effect.description.is_empty());
@@ -548,8 +841,6 @@ mod tests {
     #[test]
     fn reading_never_panics() {
         let state = read();
-        if cfg!(windows) {
-            assert_eq!(state.effects.len(), EFFECTS.len());
-        }
+        assert!(!state.effects.is_empty());
     }
 }

@@ -382,27 +382,132 @@ mod imp {
     }
 }
 
+/// On Linux the makers hand their firmware to fwupd, which is asked instead.
+/// The drivers themselves come with the kernel.
 #[cfg(not(windows))]
 mod imp {
-    use super::{InstallOutcome, Progress};
-    use crate::DriverOffer;
+    use super::{InstallOutcome, InstallResult, Progress};
+    use crate::{DriverOffer, OfferSource, run_hidden};
 
-    pub struct Worker;
+    pub struct Worker {
+        /// What was found the last time, for the names.
+        found: Vec<DriverOffer>,
+    }
+
+    fn failed(error: impl std::fmt::Display) -> String {
+        format!("fwupd is needed for firmware updates: {error}")
+    }
+
+    /// The newest release for each device.
+    fn offers(json: &str) -> Vec<DriverOffer> {
+        let all: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+        let text = |value: &serde_json::Value| value.as_str().unwrap_or_default().to_owned();
+        all["Devices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|device| {
+                let release = device["Releases"].as_array()?.first()?;
+                let id = text(&device["DeviceId"]);
+                let is_id = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+                is_id.then(|| DriverOffer {
+                    update_id: id,
+                    title: format!("{} firmware", text(&device["Name"])),
+                    provider: text(&release["Vendor"]),
+                    manufacturer: text(&device["Vendor"]),
+                    model: text(&device["Name"]),
+                    hardware_id: text(&device["InstanceIds"][0]),
+                    class: "firmware".to_owned(),
+                    version: release["Version"].as_str().map(str::to_owned),
+                    date: release["Created"]
+                        .as_f64()
+                        .and_then(|seconds| super::ole_date(seconds / 86_400.0 + 25_569.0)),
+                    size_bytes: release["Size"].as_u64(),
+                    description: text(&release["Summary"]),
+                    source: OfferSource::WindowsUpdate,
+                })
+            })
+            .collect()
+    }
 
     impl Worker {
         pub fn new() -> Self {
-            Self
+            Self { found: Vec::new() }
         }
         pub fn search(&mut self) -> Result<Vec<DriverOffer>, String> {
-            Err("Windows Update is only available on Windows.".into())
+            // Newest first; when nothing answers, what is known already is used.
+            let _ = run_hidden("fwupdmgr", &["refresh", "--no-unreported-check"]);
+            let output = run_hidden("fwupdmgr", &["get-updates", "--json"]).map_err(failed)?;
+            // 2: there is nothing to do.
+            if !output.success && output.code != Some(2) {
+                let said = output.stderr.lines().rfind(|line| !line.trim().is_empty());
+                return Err(said.unwrap_or("fwupd did not answer").trim().to_owned());
+            }
+            self.found = offers(&output.stdout);
+            Ok(self.found.clone())
         }
+        /// fwupd asks for the password by itself.
         pub fn install(
             &mut self,
-            _ids: &[String],
-            _progress: &Progress,
+            ids: &[String],
+            progress: &Progress,
         ) -> Result<InstallOutcome, String> {
-            Err("Windows Update is only available on Windows.".into())
+            if self.found.is_empty() {
+                self.search()?;
+            }
+            let mut reboot_required = false;
+            let mut results = Vec::new();
+            for (index, id) in ids.iter().enumerate() {
+                let Some(offer) = self.found.iter().find(|offer| offer.update_id == *id) else {
+                    results.push(InstallResult {
+                        update_id: id.clone(),
+                        title: id.clone(),
+                        ok: false,
+                        message: "This update is no longer offered. Scan again.".into(),
+                    });
+                    continue;
+                };
+                progress(index, ids.len(), &offer.title);
+                let output = run_hidden(
+                    "fwupdmgr",
+                    &["update", id, "--assume-yes", "--no-reboot-check"],
+                )
+                .map_err(failed)?;
+                let said = if output.success {
+                    &output.stdout
+                } else {
+                    &output.stderr
+                };
+                let last = said.lines().rfind(|line| line.trim().len() > 3);
+                let restart = output.stdout.to_lowercase().contains("restart")
+                    || output.stdout.to_lowercase().contains("reboot");
+                reboot_required |= output.success && restart;
+                results.push(InstallResult {
+                    update_id: id.clone(),
+                    title: offer.title.clone(),
+                    ok: output.success,
+                    message: if output.success {
+                        "Installed.".into()
+                    } else {
+                        last.unwrap_or("fwupd failed").trim().to_owned()
+                    },
+                });
+            }
+            Ok(InstallOutcome {
+                results,
+                reboot_required,
+            })
         }
+    }
+
+    #[test]
+    fn reads_what_fwupd_offers() {
+        let found = offers(
+            r#"{"Devices":[{"Name":"System Firmware","DeviceId":"a45df35ac0e948ee180fe216a5f703f32dda163f","Vendor":"Dell","InstanceIds":["UEFI\\RES_{1}"],"Releases":[{"Version":"1.30.0","Created":1735603200,"Size":100,"Summary":"BIOS","Vendor":"Dell"},{"Version":"1.29.0"}]},{"Name":"x","DeviceId":"--help","Releases":[{}]}]}"#,
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].version.as_deref(), Some("1.30.0"));
+        assert_eq!(found[0].date.as_deref(), Some("2024-12-31"));
     }
 }
 

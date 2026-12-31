@@ -16,7 +16,7 @@ pub const STORE: bool = is_store(option_env!("UTILITY_EDITION"));
 pub const APP_NAME: &str = if STORE {
     "Desktop Utility & Widgets"
 } else {
-    "Windows All-in-One Utility"
+    "GlassIsle"
 };
 
 const fn is_store(edition: Option<&str>) -> bool {
@@ -345,6 +345,10 @@ impl CleanTarget {
 
     /// Minimum privilege: `true` when the category needs elevation.
     pub fn requires_admin(self) -> bool {
+        // Linux asks for the password at the step itself.
+        if cfg!(not(windows)) {
+            return self.by_system();
+        }
         matches!(
             self,
             Self::WindowsTemp
@@ -355,8 +359,26 @@ impl CleanTarget {
         )
     }
 
+    /// Whether a tool of the system cleans it instead of the quarantine: what
+    /// belongs to the packages and logs of Linux.
+    pub fn by_system(self) -> bool {
+        cfg!(not(windows)) && matches!(self, Self::WindowsUpdateCache | Self::WindowsLogs)
+    }
+
     /// Human-readable label.
     pub fn label(self) -> &'static str {
+        if cfg!(not(windows)) {
+            match self {
+                Self::UserTemp => return "Temporary files",
+                Self::RecycleBin => return "Trash",
+                Self::ThumbnailCache => return "Thumbnail cache",
+                Self::CrashDumps => return "Crash reports",
+                Self::WindowsUpdateCache => return "Downloaded packages",
+                Self::WindowsLogs => return "System logs",
+                Self::DevCaches => return "Developer caches (npm, pip, NuGet, Yarn, Go)",
+                _ => {}
+            }
+        }
         match self {
             Self::UserTemp => "User temporary files",
             Self::WindowsTemp => "Windows temporary files",

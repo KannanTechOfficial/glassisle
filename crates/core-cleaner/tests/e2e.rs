@@ -1,6 +1,6 @@
 // End-to-end checks against the real filesystem (Windows-only parts).
 use core_cleaner::quarantine::Quarantine;
-use core_cleaner::{CleanTarget, FixedEnv, MIN_AGE, execute, now_ms, plan};
+use core_cleaner::{CleanTarget, FixedEnv, execute, now_ms, paths, plan};
 
 #[test]
 fn plan_execute_restore_round_trip() {
@@ -12,14 +12,11 @@ fn plan_execute_restore_round_trip() {
     std::fs::write(&a, b"aaaa").unwrap();
     std::fs::write(&b, b"bbbbbb").unwrap();
 
-    let env = FixedEnv(vec![(
-        "TEMP".to_owned(),
-        root.to_string_lossy().to_string(),
-    )]);
+    let env = FixedEnv::temporary(&root);
     let dry_run = plan(
         &env,
         CleanTarget::UserTemp,
-        now_ms() + MIN_AGE.as_millis() as i64,
+        now_ms() + paths::min_age(CleanTarget::UserTemp).as_millis() as i64,
     );
     assert_eq!(dry_run.files.len(), 2);
 
@@ -60,14 +57,11 @@ fn junction_inside_root_is_skipped() {
         return;
     }
 
-    let env = FixedEnv(vec![(
-        "TEMP".to_owned(),
-        root.to_string_lossy().to_string(),
-    )]);
+    let env = FixedEnv::temporary(&root);
     let dry_run = plan(
         &env,
         CleanTarget::UserTemp,
-        now_ms() + MIN_AGE.as_millis() as i64,
+        now_ms() + paths::min_age(CleanTarget::UserTemp).as_millis() as i64,
     );
     // The file behind the junction must never be planned.
     assert!(dry_run.files.iter().all(|f| !f.path.contains("precious")));

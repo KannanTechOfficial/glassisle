@@ -1,0 +1,673 @@
+{
+ "source": "GlassIsle",
+ "features": [
+  {
+   "id": "kde-feedback",
+   "category": "Privacy & Suggested Content",
+   "name": "Send no usage data to KDE",
+   "description": "Turns off the user feedback of Plasma and its apps.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\PlasmaUserFeedback\\Global",
+     "name": "FeedbackLevel",
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "id": "kde-recentfiles",
+   "category": "Privacy & Suggested Content",
+   "name": "Keep no list of recent files",
+   "description": "Apps no longer note which files were opened. Files already in the list stay until you clear them.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kdeglobals\\RecentDocuments",
+     "name": "UseRecent",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "kde-activities",
+   "category": "Privacy & Suggested Content",
+   "name": "Keep no history of used apps and files",
+   "description": "Plasma stops counting which apps and files are used, which it needs for its suggestions.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kactivitymanagerd-pluginsrc\\Plugin-org.kde.ActivityManager.Resources.Scoring",
+     "name": "what-to-remember",
+     "value": "2"
+    }
+   ]
+  },
+  {
+   "id": "kde-updatenews",
+   "category": "Privacy & Suggested Content",
+   "name": "Stop reminders about updates",
+   "description": "Discover no longer reminds you of new updates. Look for them yourself from time to time.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\PlasmaDiscoverUpdates\\Global",
+     "name": "RequiredNotificationInterval",
+     "value": "-1"
+    }
+   ]
+  },
+  {
+   "id": "kde-baloo",
+   "category": "System",
+   "name": "Turn off file indexing",
+   "description": "Saves disk and processor time. Searching in Dolphin and KRunner gets slower and finds no contents. Works after you sign in again.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\baloofilerc\\Basic Settings",
+     "name": "Indexing-Enabled",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "kde-baloocontent",
+   "category": "System",
+   "name": "Index file names only",
+   "description": "Search stays quick, without reading what is inside every file. Works after you sign in again.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\baloofilerc\\General",
+     "name": "only basic indexing",
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "id": "kde-emptysession",
+   "category": "System",
+   "name": "Start with an empty desktop",
+   "description": "Apps that were open at the last sign-out are not opened again.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\ksmserverrc\\General",
+     "name": "loginMode",
+     "value": "emptySession"
+    }
+   ]
+  },
+  {
+   "id": "kde-confirmlogout",
+   "category": "System",
+   "name": "Shut down without asking",
+   "description": "Skips the screen that counts down before it signs out, restarts or shuts down.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\ksmserverrc\\General",
+     "name": "confirmLogout",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "kde-numlock",
+   "category": "System",
+   "name": "Num Lock on at sign-in",
+   "description": "The number keys on the right work straight away.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\kcminputrc\\Keyboard",
+     "name": "NumLock",
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "id": "kde-animations",
+   "category": "Appearance",
+   "name": "Turn off animations",
+   "description": "Windows and menus appear at once.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kdeglobals\\KDE",
+     "name": "AnimationDurationFactor",
+     "value": "0"
+    }
+   ]
+  },
+  {
+   "id": "kde-blur",
+   "category": "Appearance",
+   "name": "Turn off blur behind windows",
+   "description": "Saves graphics power on weak hardware.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kwinrc\\Plugins",
+     "name": "blurEnabled",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "kde-launchfeedback",
+   "category": "Appearance",
+   "name": "No jumping icon while an app starts",
+   "description": "The pointer stays as it is.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\klaunchrc\\FeedbackStyle",
+     "name": "BusyCursor",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "kde-shakecursor",
+   "category": "Appearance",
+   "name": "Do not enlarge a shaken pointer",
+   "description": "The pointer keeps its size however quickly it moves.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kwinrc\\Plugins",
+     "name": "shakecursorEnabled",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "kde-hotcorner",
+   "category": "Multi-tasking",
+   "name": "Turn off the hot corner",
+   "description": "The overview no longer opens when the pointer hits the top left corner.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\kwinrc\\Effect-overview",
+     "name": "BorderActivate",
+     "value": "9"
+    }
+   ]
+  },
+  {
+   "id": "kde-borderless",
+   "category": "Multi-tasking",
+   "name": "Maximised windows without a title bar",
+   "description": "More room for the contents. Close them with Alt+F4 or the bar.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kwinrc\\Windows",
+     "name": "BorderlessMaximizedWindows",
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "id": "kde-alttab-thumbnailgrid",
+   "category": "Multi-tasking",
+   "name": "Alt+Tab shows a grid of windows",
+   "description": "Used by KWin where the bar does not answer Alt+Tab itself.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kwinrc\\TabBox",
+     "name": "LayoutName",
+     "value": "thumbnail_grid"
+    }
+   ],
+   "choice": "alttab"
+  },
+  {
+   "id": "kde-alttab-compact",
+   "category": "Multi-tasking",
+   "name": "Alt+Tab shows a short list",
+   "description": "Used by KWin where the bar does not answer Alt+Tab itself.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kwinrc\\TabBox",
+     "name": "LayoutName",
+     "value": "compact"
+    }
+   ],
+   "choice": "alttab"
+  },
+  {
+   "id": "kde-alttab-bigicons",
+   "category": "Multi-tasking",
+   "name": "Alt+Tab shows large icons",
+   "description": "Used by KWin where the bar does not answer Alt+Tab itself.",
+   "recommendation": "review",
+   "apply": [
+    {
+     "key": "KDE\\kwinrc\\TabBox",
+     "name": "LayoutName",
+     "value": "big_icons"
+    }
+   ],
+   "choice": "alttab"
+  },
+  {
+   "id": "kde-doubleclick",
+   "category": "File manager",
+   "name": "Open files with a double click",
+   "description": "One click only selects, as in Windows.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\kdeglobals\\KDE",
+     "name": "SingleClick",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "kde-fullpath",
+   "category": "File manager",
+   "name": "Show the full path in the title",
+   "description": "Dolphin shows where a folder is, not only its name.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\dolphinrc\\General",
+     "name": "ShowFullPathInTitlebar",
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "id": "kde-dolphintabs",
+   "category": "File manager",
+   "name": "Open Dolphin in the home folder",
+   "description": "Folders and tabs of the last time are not opened again.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\dolphinrc\\General",
+     "name": "RememberOpenedTabs",
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "id": "kde-archives",
+   "category": "File manager",
+   "name": "Open archives like folders",
+   "description": "A click on a ZIP or TAR file shows what is inside it.",
+   "recommendation": "safe",
+   "apply": [
+    {
+     "key": "KDE\\dolphinrc\\General",
+     "name": "BrowseThroughArchives",
+     "value": "true"
+    }
+   ]
+  }
+ ],
+ "tasks": [
+  {
+   "id": "unit-motd",
+   "category": "Scheduled tasks",
+   "name": "No news from Ubuntu in the terminal",
+   "description": "Stops fetching the message of the day from Canonical.",
+   "recommendation": "safe",
+   "tasks": [
+    "motd-news.timer"
+   ]
+  },
+  {
+   "id": "unit-apport",
+   "category": "Scheduled tasks",
+   "name": "Send no crash reports",
+   "description": "Turns off collecting and sending reports when a program crashes.",
+   "recommendation": "safe",
+   "tasks": [
+    "apport-autoreport.timer",
+    "apport.service",
+    "whoopsie.service"
+   ]
+  },
+  {
+   "id": "unit-pro",
+   "category": "Scheduled tasks",
+   "name": "Turn off Ubuntu Pro messages",
+   "description": "Stops the services that check and advertise Ubuntu Pro. Leave them on if you use Pro.",
+   "recommendation": "review",
+   "tasks": [
+    "ua-timer.timer",
+    "ubuntu-advantage.service",
+    "ua-reboot-cmds.service"
+   ]
+  },
+  {
+   "id": "unit-sysstat",
+   "category": "Scheduled tasks",
+   "name": "Stop collecting system statistics",
+   "description": "sysstat notes the load every ten minutes. Only the command sar uses that.",
+   "recommendation": "review",
+   "tasks": [
+    "sysstat-collect.timer",
+    "sysstat-summary.timer"
+   ]
+  },
+  {
+   "id": "unit-mandb",
+   "category": "Scheduled tasks",
+   "name": "Do not rebuild the manual index each day",
+   "description": "The command man still works; only searching in it needs the index.",
+   "recommendation": "review",
+   "tasks": [
+    "man-db.timer"
+   ]
+  },
+  {
+   "id": "unit-waitonline",
+   "category": "Services",
+   "name": "Start without waiting for the network",
+   "description": "Shortens the start. Leave it on if folders from the network are mounted at the start.",
+   "recommendation": "review",
+   "tasks": [
+    "NetworkManager-wait-online.service"
+   ]
+  },
+  {
+   "id": "unit-modem",
+   "category": "Services",
+   "name": "Turn off mobile broadband support",
+   "description": "ModemManager is only needed for SIM cards and USB modems.",
+   "recommendation": "review",
+   "tasks": [
+    "ModemManager.service"
+   ]
+  },
+  {
+   "id": "unit-browsed",
+   "category": "Services",
+   "name": "Do not look for printers in the network",
+   "description": "Printers that are set up keep working; new ones are no longer added by themselves.",
+   "recommendation": "review",
+   "tasks": [
+    "cups-browsed.service"
+   ]
+  },
+  {
+   "id": "unit-avahi",
+   "category": "Services",
+   "name": "Turn off local network discovery",
+   "description": "Other devices no longer find this PC by name. Casting and some printers need it.",
+   "recommendation": "review",
+   "tasks": [
+    "avahi-daemon.service",
+    "avahi-daemon.socket"
+   ]
+  }
+ ],
+ "apps": [
+  {
+   "id": "app-elisa",
+   "category": "KDE apps",
+   "name": "Elisa",
+   "description": "Music player.",
+   "recommendation": "review",
+   "package": "elisa"
+  },
+  {
+   "id": "app-haruna",
+   "category": "KDE apps",
+   "name": "Haruna",
+   "description": "Video player.",
+   "recommendation": "review",
+   "package": "haruna"
+  },
+  {
+   "id": "app-neochat",
+   "category": "KDE apps",
+   "name": "NeoChat",
+   "description": "Chat for Matrix.",
+   "recommendation": "review",
+   "package": "neochat"
+  },
+  {
+   "id": "app-konversation",
+   "category": "KDE apps",
+   "name": "Konversation",
+   "description": "Chat for IRC.",
+   "recommendation": "review",
+   "package": "konversation"
+  },
+  {
+   "id": "app-ktorrent",
+   "category": "KDE apps",
+   "name": "KTorrent",
+   "description": "Downloads torrents.",
+   "recommendation": "review",
+   "package": "ktorrent"
+  },
+  {
+   "id": "app-krdc",
+   "category": "KDE apps",
+   "name": "KRDC",
+   "description": "Shows the desktop of another PC.",
+   "recommendation": "review",
+   "package": "krdc"
+  },
+  {
+   "id": "app-kdeconnect",
+   "category": "KDE apps",
+   "name": "KDE Connect",
+   "description": "Connects your phone with this PC.",
+   "recommendation": "review",
+   "package": "kdeconnect"
+  },
+  {
+   "id": "app-skanpage",
+   "category": "KDE apps",
+   "name": "Skanpage",
+   "description": "Scans documents.",
+   "recommendation": "review",
+   "package": "skanpage"
+  },
+  {
+   "id": "app-plasma-welcome",
+   "category": "KDE apps",
+   "name": "Welcome Center",
+   "description": "The tour after the first start.",
+   "recommendation": "review",
+   "package": "plasma-welcome"
+  },
+  {
+   "id": "app-kwalletmanager",
+   "category": "KDE apps",
+   "name": "Wallet manager",
+   "description": "Shows saved passwords; the wallet itself stays.",
+   "recommendation": "review",
+   "package": "kwalletmanager"
+  },
+  {
+   "id": "app-thunderbird",
+   "category": "Ubuntu extras",
+   "name": "Thunderbird",
+   "description": "Mail and calendar.",
+   "recommendation": "review",
+   "package": "thunderbird"
+  },
+  {
+   "id": "app-libreoffice-core",
+   "category": "Ubuntu extras",
+   "name": "LibreOffice",
+   "description": "Writer, Calc, Impress and the rest of the office suite.",
+   "recommendation": "review",
+   "package": "libreoffice-core"
+  },
+  {
+   "id": "app-snap-firmware-updater",
+   "category": "Ubuntu extras",
+   "name": "Firmware Updater",
+   "description": "Updates of the firmware; this app offers them as well.",
+   "recommendation": "review",
+   "package": "snap:firmware-updater"
+  },
+  {
+   "id": "app-snap-snap-store",
+   "category": "Ubuntu extras",
+   "name": "App Center",
+   "description": "The shop for snaps.",
+   "recommendation": "review",
+   "package": "snap:snap-store"
+  },
+  {
+   "id": "app-usb-creator-kde",
+   "category": "Ubuntu extras",
+   "name": "Startup Disk Creator",
+   "description": "Writes Ubuntu to a USB stick.",
+   "recommendation": "review",
+   "package": "usb-creator-kde"
+  },
+  {
+   "id": "app-popularity-contest",
+   "category": "Ubuntu extras",
+   "name": "Popularity contest",
+   "description": "Tells Debian or Ubuntu which packages are installed.",
+   "recommendation": "safe",
+   "package": "popularity-contest"
+  },
+  {
+   "id": "app-ubuntu-report",
+   "category": "Ubuntu extras",
+   "name": "Ubuntu Report",
+   "description": "Sends facts about the hardware to Canonical once.",
+   "recommendation": "safe",
+   "package": "ubuntu-report"
+  },
+  {
+   "id": "app-whoopsie",
+   "category": "Ubuntu extras",
+   "name": "Whoopsie",
+   "description": "Sends crash reports to Canonical.",
+   "recommendation": "safe",
+   "package": "whoopsie"
+  },
+  {
+   "id": "app-kmahjongg",
+   "category": "Games",
+   "name": "KMahjongg",
+   "description": "A game that comes with the desktop.",
+   "recommendation": "review",
+   "package": "kmahjongg"
+  },
+  {
+   "id": "app-kmines",
+   "category": "Games",
+   "name": "KMines",
+   "description": "A game that comes with the desktop.",
+   "recommendation": "review",
+   "package": "kmines"
+  },
+  {
+   "id": "app-kpat",
+   "category": "Games",
+   "name": "KPatience",
+   "description": "A game that comes with the desktop.",
+   "recommendation": "review",
+   "package": "kpat"
+  },
+  {
+   "id": "app-ksudoku",
+   "category": "Games",
+   "name": "KSudoku",
+   "description": "A game that comes with the desktop.",
+   "recommendation": "review",
+   "package": "ksudoku"
+  },
+  {
+   "id": "app-aisleriot",
+   "category": "Games",
+   "name": "AisleRiot Solitaire",
+   "description": "A game that comes with the desktop.",
+   "recommendation": "review",
+   "package": "aisleriot"
+  },
+  {
+   "id": "app-gnome-mines",
+   "category": "Games",
+   "name": "Mines",
+   "description": "A game that comes with the desktop.",
+   "recommendation": "review",
+   "package": "gnome-mines"
+  },
+  {
+   "id": "app-gnome-sudoku",
+   "category": "Games",
+   "name": "Sudoku",
+   "description": "A game that comes with the desktop.",
+   "recommendation": "review",
+   "package": "gnome-sudoku"
+  }
+ ],
+ "presets": [
+  {
+   "id": "light",
+   "label": "Light",
+   "description": "Usage data, crash reports and advertising only. Nothing about how the desktop looks or works changes.",
+   "itemIds": [
+    "kde-feedback",
+    "kde-baloocontent",
+    "kde-launchfeedback",
+    "unit-motd",
+    "unit-apport"
+   ]
+  },
+  {
+   "id": "balanced",
+   "label": "Balanced",
+   "description": "Light plus a quicker start, no hot corner and no list of recent files. Recommended for most PCs.",
+   "itemIds": [
+    "kde-feedback",
+    "kde-baloocontent",
+    "kde-launchfeedback",
+    "unit-motd",
+    "unit-apport",
+    "kde-emptysession",
+    "kde-hotcorner",
+    "kde-recentfiles",
+    "unit-pro",
+    "unit-waitonline",
+    "unit-sysstat"
+   ]
+  },
+  {
+   "id": "aggressive",
+   "label": "Aggressive",
+   "description": "Balanced plus no animations, no file indexing and fewer background services. Read the list before you apply it.",
+   "itemIds": [
+    "kde-feedback",
+    "kde-launchfeedback",
+    "unit-motd",
+    "unit-apport",
+    "kde-emptysession",
+    "kde-hotcorner",
+    "kde-recentfiles",
+    "unit-pro",
+    "unit-waitonline",
+    "unit-sysstat",
+    "kde-activities",
+    "kde-updatenews",
+    "kde-animations",
+    "kde-confirmlogout",
+    "unit-mandb",
+    "unit-modem",
+    "unit-browsed",
+    "kde-baloo"
+   ]
+  }
+ ]
+}

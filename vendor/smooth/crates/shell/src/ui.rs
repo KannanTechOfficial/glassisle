@@ -56,6 +56,8 @@ pub mod g {
     pub const PRIVATE: char = '\u{E727}';
     pub const SUN: char = '\u{E706}';
     pub const NIGHT: char = '\u{F08C}';
+    #[cfg(not(windows))]
+    pub const CUP: char = '\u{EC32}';
     pub const TIMER: char = '\u{E916}';
     pub const CLOCK: char = '\u{E823}';
     pub const CPU: char = '\u{E950}';
@@ -194,6 +196,8 @@ pub enum Mark {
     Smooth,
     Windows,
     Dots,
+    /// GlassIsle: that of Smooth as large as the icons next to it in a dock.
+    Large,
 }
 /// What the Start button has on it.
 pub fn start_mark(st: &State) -> Drawn {
@@ -598,10 +602,10 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
                 p.circle(r.cx() + x * step, r.cy() + y * step, q, if n % 2 == 0 { c.accent } else { c.accent.mix(c.text, 0.55) });
             }
         }
-        Drawn::Mark(Mark::Smooth) => {
+        Drawn::Mark(m @ (Mark::Smooth | Mark::Large)) => {
             // Four drops around a point.
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
+                let s = r.h * if *m == Mark::Large { 0.41 } else { 0.285 };
                 let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
                 p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
             }

@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { invoke } from '../../lib/bridge';
 import { WidgetsAreOn } from './WidgetsAreOn';
 
-vi.mock('../../lib/edition', () => ({ STORE: true, APP_NAME: 'Desktop Utility & Widgets', SHORT_NAME: 'Desktop Utility' }));
+vi.mock('../../lib/edition', () => ({ LINUX: false, STORE: true, APP_NAME: 'Desktop Utility & Widgets', SHORT_NAME: 'Desktop Utility' }));
 vi.mock('../../lib/bridge', async (original) => ({ ...(await original<typeof import('../../lib/bridge')>()), invoke: vi.fn() }));
 
 it('asks in the Store edition before anything is turned on', async () => {

@@ -49,7 +49,8 @@ impl DriverState {
 }
 
 fn require_admin(action: &str) -> Result<(), String> {
-    if core_system::elevation::is_elevated() {
+    // On Linux each step asks for the password by itself.
+    if cfg!(not(windows)) || core_system::elevation::is_elevated() {
         Ok(())
     } else {
         Err(format!(

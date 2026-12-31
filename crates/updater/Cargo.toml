@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Downloads, verifies and installs new versions of Windows All-in-One Utility."
+description = "Downloads, verifies and installs new versions of GlassIsle."
 
 [[bin]]
 name = "utility-updater"

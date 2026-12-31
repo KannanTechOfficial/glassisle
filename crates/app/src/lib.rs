@@ -1,7 +1,7 @@
 // Copyright 2026 Tahsan Ahmed Rafat and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Application library for Windows All-in-One Utility.
+//! Application library for GlassIsle.
 //!
 //! Wires the Tauri shell, logging, settings persistence and the IPC
 //! command surface. Platform-specific work lives in dedicated modules so
@@ -120,7 +120,7 @@ impl AppState {
 /// Swaps in a downloaded update before the UI starts: the old binary is
 /// replaced by the staged one and the new version is launched.
 fn apply_staged_update() {
-    if core_model::STORE {
+    if core_model::STORE || cfg!(not(windows)) {
         return;
     }
     let Ok(exe) = std::env::current_exe() else {

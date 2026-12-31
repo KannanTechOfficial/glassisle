@@ -13,7 +13,6 @@ const ELSEWHERE: &str =
     "This photo is not on a drive of this PC. Copy it to this PC and choose the copy.";
 
 /// The chosen file, or why a card can't show it.
-#[cfg_attr(not(windows), allow(dead_code))]
 fn accepted(path: String) -> Result<String, WidgetError> {
     if crate::cards::is_picture(&path) && !path.is_empty() {
         return Ok(path);
@@ -62,9 +61,30 @@ pub fn choose() -> Result<Option<String>, WidgetError> {
     accepted(String::from_utf16_lossy(&file[..end])).map(Some)
 }
 
+/// The dialog of KDE, or that of GNOME.
 #[cfg(not(windows))]
 pub fn choose() -> Result<Option<String>, WidgetError> {
-    Ok(None)
+    let folder = std::env::var("HOME").unwrap_or_else(|_| "/".to_owned());
+    let kinds = "*.jpg *.jpeg *.png *.bmp *.webp *.gif";
+    let output = std::process::Command::new("kdialog")
+        .args(["--getopenfilename", &folder, &format!("Pictures ({kinds})")])
+        .output()
+        .or_else(|_| {
+            std::process::Command::new("zenity")
+                .args([
+                    "--file-selection",
+                    &format!("--file-filter=Pictures | {kinds}"),
+                ])
+                .output()
+        })
+        .map_err(|_| {
+            WidgetError::Desktop("Install kdialog or zenity to choose a photo.".to_owned())
+        })?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if path.is_empty() {
+        return Ok(None);
+    }
+    accepted(path).map(Some)
 }
 
 #[cfg(test)]

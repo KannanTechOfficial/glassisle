@@ -6,6 +6,38 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-31
+
+The first release as **GlassIsle**, and the first one for **Linux**. It is made from Windows All-in-One Utility 1.6.2.
+
+### Added
+
+- **Linux: KDE Plasma 6 on Wayland**, from the same source as the app for Windows, as a `.deb`:
+  - A dock at the bottom, a top bar and an island, which can take the place of the panels and pop-ups of Plasma
+    (`glassisle --replace-kde`) and give them back (`glassisle --restore-kde`).
+  - Start and search, quick settings, notifications with their buttons and a history, a clipboard list, a task manager, a window
+    switcher, cards on the desktop, and previews of windows with the volume of their program.
+  - White in light mode, black in dark mode, or the colours of your wallpaper. Behind a maximised window the bar takes its colour.
+  - A bar on every monitor, use with the keyboard and screen readers, touch, and input methods.
+  - The utility window with apt, Flatpak, Snap, systemd, fwupd, UDisks and KWin behind its pages.
+- Icons for apps in one style of our own, on Linux.
+
+### Changed
+
+- The app is called GlassIsle and has a new icon. On Windows its folders keep their names, so it takes the place of an installed
+  Windows All-in-One Utility and keeps its settings.
+- New versions come from the releases of GlassIsle.
+
+### Fixed
+
+- The space analyzer never overwrites another file when you rename one.
+
+### Not on Linux yet
+
+- Previews of PDF and video files, calls and the mute state of Discord, a wallpaper for each screen, the island at another edge than
+  the top. The keys on the screen and the FPS counter are only on Windows.
+- Several monitors were tried with virtual ones only. Touch and Orca itself were not tried.
+
 ## [1.6.2] - 2026-12-31
 
 Hotfix for 1.6.1, and a huge debloat of the app itself: it is much more lightweight now, with lots of fixes for its use of memory

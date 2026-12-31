@@ -92,7 +92,22 @@ pub fn list() -> Vec<Screen> {
 
 #[cfg(not(windows))]
 pub fn list() -> Vec<Screen> {
-    Vec::new()
+    core_system::displays::list()
+        .into_iter()
+        .map(|display| Screen {
+            taskbar: true,
+            key: display.key,
+            number: display.number,
+            name: display.name,
+            primary: display.primary,
+            x: display.x,
+            y: display.y,
+            width: display.width,
+            height: display.height,
+            work: display.work,
+            dpi: display.dpi,
+        })
+        .collect()
 }
 
 #[cfg(test)]

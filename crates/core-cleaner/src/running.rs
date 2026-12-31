@@ -42,9 +42,16 @@ pub fn process_names() -> Vec<String> {
     names
 }
 
+/// With the ending programs have on Windows, so that one list fits both.
 #[cfg(not(windows))]
 pub fn process_names() -> Vec<String> {
-    Vec::new()
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| std::fs::read_to_string(entry.path().join("comm")).ok())
+        .map(|name| format!("{}.exe", name.trim().to_ascii_lowercase()))
+        .collect()
 }
 
 /// Owner apps of `target` that are running, by friendly name.
@@ -100,8 +107,6 @@ mod tests {
 
     #[test]
     fn process_list_includes_this_test() {
-        if cfg!(windows) {
-            assert!(!process_names().is_empty());
-        }
+        assert!(!process_names().is_empty());
     }
 }

@@ -14,7 +14,7 @@ fn main() {
         let mut about = tauri_winres::WindowsResource::new();
         about
             .set_icon("../app/icons/icon.ico")
-            .set("ProductName", "Windows All-in-One Utility")
+            .set("ProductName", "GlassIsle")
             .set("FileDescription", "Utility Uninstaller")
             .set("CompanyName", "Tahsan Ahmed Rafat")
             .set("OriginalFilename", "utility-uninstaller.exe")

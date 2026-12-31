@@ -10,6 +10,8 @@ mod grade;
 mod hardware;
 #[cfg(windows)]
 mod nvidia;
+#[cfg(not(windows))]
+mod profile;
 
 pub use engine::{CONFIRM_SECONDS, Engine, MonitorState, Preset, State, WATCH_EVERY};
 pub use grade::{Grade, Ramp, compose, ramp};

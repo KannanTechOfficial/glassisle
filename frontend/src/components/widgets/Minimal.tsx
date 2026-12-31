@@ -5,6 +5,7 @@ import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { ViewId } from '../../types/models';
 import type { WidgetOptions } from '../../types/widgets';
 import { GlassCard } from '../ui/GlassCard';
+import { LINUX } from '../../lib/edition';
 import { onRadioKeys } from '../ui/radioKeys';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
@@ -167,7 +168,7 @@ export function MinimalControls({ options }: { options: WidgetOptions }) {
           <Same view="widgetLook" title="Theme" options={options} />
           <Same view="widgetLook" title="Accent" options={options} hint="The colour of buttons and charts." />
           <Same view="widgetLook" title="Size of everything" options={options} />
-          {glass && options.glass !== 'solid' && <PresetPick title="Glass behind other windows" presets={GLASS_SCOPES} options={options} />}
+          {!LINUX && glass && options.glass !== 'solid' && <PresetPick title="Glass behind other windows" presets={GLASS_SCOPES} options={options} />}
         </Stack>
       </GlassCard>
       <GlassCard title="Your bar">

@@ -26,6 +26,17 @@ pub fn unix_ms_now() -> i64 {
         .unwrap_or_default()
 }
 
+/// Whether what goes through this adapter has left the PC. On Linux programs
+/// also talk to each other through some, and containers through theirs.
+fn counts(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    cfg!(windows)
+        || !(name == "lo"
+            || ["veth", "docker", "br-", "virbr"]
+                .iter()
+                .any(|own| name.starts_with(own)))
+}
+
 /// Ratios two counters into a per-second rate, treating a decrease as a reset.
 pub fn rate_per_sec(current: u64, previous: u64, elapsed_secs: f64) -> u64 {
     if elapsed_secs <= 0.0 || current < previous {
@@ -84,7 +95,7 @@ impl Sampler {
             .unwrap_or_else(|_| unreachable!("network listing never fails"));
         let interface = networks
             .keys()
-            .next()
+            .find(|name| counts(name))
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_else(|| "No adapter".to_owned());
 
@@ -154,7 +165,7 @@ impl Sampler {
         let mut rx: u64 = 0;
         let mut tx: u64 = 0;
         let mut busiest = (0u64, self.interface.clone());
-        for (name, data) in self.networks.iter() {
+        for (name, data) in self.networks.iter().filter(|(name, _)| counts(name)) {
             rx = rx.saturating_add(data.total_received());
             tx = tx.saturating_add(data.total_transmitted());
             if data.total_received() > busiest.0 {

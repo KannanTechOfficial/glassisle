@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Shared data transfer objects for Windows All-in-One Utility."
+description = "Shared data transfer objects for GlassIsle."
 
 [dependencies]
 serde.workspace = true

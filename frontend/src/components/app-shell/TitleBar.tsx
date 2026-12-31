@@ -7,9 +7,9 @@ import { useUiStore } from '../../stores/uiStore';
 import { NotificationCenter } from '../notifications/NotificationCenter';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Tooltip } from '../ui/Tooltip';
-import { SHORT_NAME, STORE } from '../../lib/edition';
+import { LINUX, SHORT_NAME, STORE } from '../../lib/edition';
 
-/** The neon glass app icon (frontend/public/app-icon.png). */
+/** The app icon (frontend/public/app-icon.png). */
 export function BrandMark({ size = 18 }: { size?: number }) {
   return <img src="/app-icon.png" alt="" width={size} height={size} className="shrink-0 select-none" draggable={false} aria-hidden />;
 }
@@ -43,6 +43,9 @@ function useMaximized(): boolean {
       unlisten?.();
     };
   }, []);
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-maximized', maximized);
+  }, [maximized]);
   return maximized;
 }
 
@@ -109,7 +112,7 @@ export function TitleBar({ onOpenSearch, resolvedMode }: { onOpenSearch: () => v
       </div>
 
       <div className="flex items-center gap-1">
-        {!STORE && elevated !== null && (
+        {!STORE && !LINUX && elevated !== null && (
           <Tooltip content={elevated ? 'Running as administrator' : 'Some tools need administrator rights'} side="bottom">
             <button
               type="button"

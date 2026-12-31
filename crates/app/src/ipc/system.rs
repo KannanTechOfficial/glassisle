@@ -263,7 +263,9 @@ pub async fn power_plan_restore(app: AppHandle, guid: String) -> Result<(), Stri
 /// Whether this process is running elevated.
 #[tauri::command]
 pub fn app_is_elevated() -> bool {
-    elevation::is_elevated()
+    // On Linux it never has more rights than the user, and every step that
+    // needs them asks for the password: nothing is out of reach.
+    cfg!(not(windows)) || elevation::is_elevated()
 }
 
 /// Starts the app as administrator, after the question of Windows, and ends

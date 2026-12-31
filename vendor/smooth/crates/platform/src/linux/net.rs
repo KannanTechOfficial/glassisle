@@ -156,21 +156,61 @@ fn fields(line: &str) -> Vec<String> {
 fn lines(args: &[&str]) -> Vec<Vec<String>> {
     ask("nmcli", args).unwrap_or_default().lines().map(fields).collect()
 }
-const ADAPTER: [&str; 3] = ["org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1"];
+/// Where the radio is. It has another number after it was pulled out and put in again.
+static RADIO: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+fn radio() -> String {
+    let r = RADIO.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if r.is_empty() { "/org/bluez/hci0".into() } else { r }
+}
+/// One that is on goes first.
+fn adapter(v: &serde_json::Value) -> Option<String> {
+    let all = v["data"][0].as_object()?;
+    let mut all: Vec<_> = all.iter().filter(|(_, a)| a["org.bluez.Adapter1"].is_object()).map(|(p, a)| (a["org.bluez.Adapter1"]["Powered"]["data"] != true, p.clone())).collect();
+    all.sort();
+    all.into_iter().next().map(|a| a.1)
+}
+
+/// Paired devices as BlueZ has them, and where.
+fn paired() -> Vec<(String, Bluetooth)> {
+    let said = ask("busctl", &["--system", "--json=short", "--timeout=2", "call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"]).unwrap_or_default();
+    let all = serde_json::from_str(&said).unwrap_or_default();
+    *RADIO.lock().unwrap_or_else(|e| e.into_inner()) = adapter(&all).unwrap_or_default();
+    devices(&all)
+}
+fn devices(v: &serde_json::Value) -> Vec<(String, Bluetooth)> {
+    let one = |(path, all): (&String, &serde_json::Value)| {
+        let d = &all["org.bluez.Device1"];
+        let of = |k: &str| &d[k]["data"];
+        if of("Paired") != true {
+            return None;
+        }
+        let class = of("Class").as_u64().map(|c| ((c >> 8 & 0x1F) as u16, (c >> 2 & 0x3F) as u16));
+        let kind = smooth_core::bluetooth::kind(class, of("Appearance").as_u64().map(|a| a as u16));
+        // Its address is a number as good as any.
+        let container = u128::from_str_radix(&of("Address").as_str()?.replace(':', ""), 16).ok()?;
+        // Those that play or record.
+        let audio = of("UUIDs").as_array().into_iter().flatten().filter_map(|u| u.as_str()).any(|u| ["0000110b", "0000111e", "00001108", "0000184e"].iter().any(|s| u.starts_with(s)));
+        let battery = all["org.bluez.Battery1"]["Percentage"]["data"].as_u64().map(|p| p as u8);
+        Some((path.clone(), Bluetooth { name: of("Alias").as_str().unwrap_or_default().into(), connected: of("Connected") == true, battery, kind, container, audio }))
+    };
+    let mut out: Vec<_> = v["data"][0].as_object().into_iter().flatten().filter_map(one).collect();
+    out.sort_by(|a, b| b.1.connected.cmp(&a.1.connected).then_with(|| a.1.name.cmp(&b.1.name)));
+    out
+}
 
 /// How NetworkManager and BlueZ see it.
-fn look(scan: bool) -> Net {
+fn look(scan: &str) -> Net {
     let mut n = Net::default();
-    let general = lines(&["-t", "-f", "STATE,WIFI-HW,WIFI", "general"]);
+    let general = lines(&["-t", "-f", "STATE,WIFI-HW,WIFI,CONNECTIVITY", "general"]);
     let g = general.first().cloned().unwrap_or_default();
     let on = |i: usize| g.get(i).is_some_and(|v| v == "enabled");
-    n.online = g.first().is_some_and(|s| s.starts_with("connected"));
+    n.online = g.first().is_some_and(|s| s.starts_with("connected")) && !g.get(3).is_some_and(|c| ["portal", "limited", "none"].contains(&c.as_str()));
     let devices = lines(&["-t", "-f", "TYPE,STATE,CONNECTION", "device"]);
     let up = |kind: &str| devices.iter().find(|d| d.len() == 3 && d[0] == kind && d[1] == "connected").map(|d| d[2].clone());
     if devices.iter().any(|d| d[0] == "wifi") {
         n.wifi = Some(on(1) && on(2));
         let known: Vec<String> = lines(&["-t", "-f", "TYPE,NAME", "connection"]).into_iter().filter(|c| c[0].contains("wireless")).filter_map(|c| c.into_iter().nth(1)).collect();
-        for w in lines(&["-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "device", "wifi", "list", "--rescan", if scan { "yes" } else { "no" }]) {
+        for w in lines(&["-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "device", "wifi", "list", "--rescan", scan]) {
             let [used, signal, security, ssid] = &w[..] else { continue };
             let one = Wifi {
                 ssid: ssid.clone(),
@@ -195,6 +235,10 @@ fn look(scan: bool) -> Net {
                 None => n.networks.push(one),
             }
         }
+        // It may have been given another name than the network has.
+        if let (Some(p), Some(w)) = (up("wifi"), n.networks.iter_mut().find(|w| w.connected)) {
+            (w.profile, w.known) = (p, true);
+        }
         n.networks.sort_by_key(|w| (!w.connected, !w.known, std::cmp::Reverse(w.signal)));
     }
     // A cable goes first, as it does for the system.
@@ -205,7 +249,8 @@ fn look(scan: bool) -> Net {
         n.bars = n.networks.iter().find(|w| w.connected).map_or(4, |w| (w.signal as f32 / 25.0).ceil().clamp(1.0, 4.0) as u8);
         n.name = name;
     }
-    n.bluetooth = ask("busctl", &["get-property", ADAPTER[0], ADAPTER[1], ADAPTER[2], "Powered"]).map(|v| v.trim() == "b true");
+    n.devices = paired().into_iter().map(|d| d.1).collect();
+    n.bluetooth = ask("busctl", &["get-property", "org.bluez", &radio(), "org.bluez.Adapter1", "Powered"]).map(|v| v.trim() == "b true");
     n.vpns = lines(&["-t", "-f", "TYPE,STATE,NAME", "connection"])
         .into_iter()
         .filter(|c| c.len() == 3 && (c[0] == "vpn" || c[0] == "wireguard"))
@@ -226,9 +271,19 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
     std::thread::spawn(move || {
         let mut said: Option<Net> = None;
         let mut next = VecDeque::from([Cmd::Refresh]);
+        let mut failed = None;
+        let mut vain = None;
         while let Some(cmd) = next.pop_front().or_else(|| get.recv().ok()) {
-            let mut failed = None;
-            let mut scan = false;
+            // What did not work is told until something else is tried.
+            if matches!(cmd, Cmd::Connect(..) | Cmd::Disconnect | Cmd::WifiPower(_)) {
+                failed = None;
+            }
+            if matches!(cmd, Cmd::Ask(..) | Cmd::BluetoothPower(_)) {
+                vain = None;
+            }
+            // Others show at once what they hope for. They are told how it is in any case.
+            let asked = !matches!(cmd, Cmd::Refresh);
+            let mut scan = if matches!(cmd, Cmd::Devices) { "auto" } else { "no" };
             let onoff = |on: bool| if on { "on" } else { "off" };
             match cmd {
                 Cmd::Refresh => {
@@ -240,13 +295,13 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                     if let Some(s) = &said {
                         post(Net { scanning: true, ..s.clone() });
                     }
-                    scan = true;
+                    scan = "yes";
                 }
                 Cmd::WifiPower(on) => {
                     tell("nmcli", &["radio", "wifi", onoff(on)]);
                 }
                 Cmd::BluetoothPower(on) => {
-                    tell("busctl", &["set-property", ADAPTER[0], ADAPTER[1], ADAPTER[2], "Powered", "b", if on { "true" } else { "false" }]);
+                    tell("busctl", &["set-property", "org.bluez", &radio(), "org.bluez.Adapter1", "Powered", "b", if on { "true" } else { "false" }]);
                 }
                 Cmd::Connect(ssid, password) => {
                     if let Some(s) = &said {
@@ -260,7 +315,19 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                 }
                 Cmd::Disconnect => {
                     if let Some(w) = said.as_ref().and_then(|s| s.networks.iter().find(|w| w.connected)) {
-                        tell("nmcli", &["connection", "down", "id", &w.ssid]);
+                        tell("nmcli", &["connection", "down", "id", &w.profile]);
+                    }
+                }
+                Cmd::Ask(id, on) => {
+                    if let Some(s) = &said {
+                        let mut s = s.clone();
+                        s.ask(id, on);
+                        post(s);
+                    }
+                    let path = paired().into_iter().find(|d| d.1.container == id).map(|d| d.0).unwrap_or_default();
+                    // Looking for something that is switched off takes a while.
+                    if !tell("busctl", &["--system", "--timeout=25", "call", "org.bluez", &path, "org.bluez.Device1", if on { "Connect" } else { "Disconnect" }]) {
+                        vain = Some((id, on));
                     }
                 }
                 Cmd::Vpn(name, on) => {
@@ -269,8 +336,12 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                 _ => {}
             }
             let mut n = look(scan);
-            n.failed = failed;
-            if said.as_ref() != Some(&n) {
+            n.failed = failed.clone();
+            if let Some((id, on)) = vain.clone() {
+                n.ask(id.clone(), on);
+                n.in_vain(id, on);
+            }
+            if asked || said.as_ref() != Some(&n) {
                 said = Some(n.clone());
                 post(n);
                 changed(());
@@ -278,4 +349,21 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         }
     });
     send
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_paired_devices_count() {
+        let v = serde_json::json!({"data": [{
+            "/a": {"org.bluez.Device1": {"Paired": {"data": true}, "Connected": {"data": true}, "Alias": {"data": "Buds"}, "Address": {"data": "88:0E:85:C6:29:F6"}, "Class": {"data": 0x240404}, "UUIDs": {"data": ["0000110b-0000-1000-8000-00805f9b34fb"]}}, "org.bluez.Battery1": {"Percentage": {"data": 70}}},
+            "/b": {"org.bluez.Device1": {"Paired": {"data": false}, "Address": {"data": "00:00:00:00:00:01"}}},
+            "/c": {"org.bluez.Adapter1": {}}}]});
+        let all = devices(&v);
+        assert_eq!(all.len(), 1);
+        let b = &all[0].1;
+        assert_eq!((b.name.as_str(), b.connected, b.battery, b.audio, b.container), ("Buds", true, Some(70), true, 0x880E85C629F6));
+        assert_eq!(b.kind, smooth_core::bluetooth::DeviceKind::Headphones);
+    }
 }

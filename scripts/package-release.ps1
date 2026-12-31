@@ -59,13 +59,13 @@ Copy-Item $widgets (Join-Path $stage 'utility-widgets.exe')
 Copy-Item (Join-Path $root 'vendor/smooth/LICENSE') (Join-Path $stage 'WIDGETS-LICENSE.txt')
 Copy-Item (Join-Path $root 'vendor/smooth/README.txt') (Join-Path $stage 'WIDGETS-README.txt')
 @"
-This file makes Windows All-in-One Utility run in portable mode.
+This file makes GlassIsle run in portable mode.
 Settings, quarantined files, the audit log and logs are stored in the
 data folder next to the program instead of in your user profile.
 Delete this file to use the normal per-user locations instead.
 "@ | Set-Content (Join-Path $stage 'portable.flag') -Encoding utf8
 @"
-Windows All-in-One Utility $clean (portable)
+GlassIsle $clean (portable)
 
 Run windows-all-in-one-utility.exe. Nothing is installed; everything the app
 stores goes into the data folder. To move it, move the whole folder.
@@ -78,7 +78,7 @@ sign-in start and deletes its files. Other files in this folder stay.
 
 utility-widgets.exe is a separate program under the GPL-3.0; see
 WIDGETS-LICENSE.txt and WIDGETS-README.txt. Its source is in vendor/smooth of
-https://github.com/rafatahmed210907/desktopsoftware-claude/tree/v$clean
+https://github.com/KannanTechOfficial/glassisle/tree/v$clean
 "@ | Set-Content (Join-Path $stage 'README.txt') -Encoding utf8
 "App data for portable mode lives here." | Set-Content (Join-Path $stage 'data/README.txt') -Encoding utf8
 Compress-Archive -Path $stage -DestinationPath (Join-Path $dist "$portableName.zip") -Force

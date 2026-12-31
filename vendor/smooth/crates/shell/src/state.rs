@@ -90,6 +90,8 @@ pub enum Menu {
     Shelf,
     /// Utility: what is on the Start button.
     StartIcon,
+    /// GlassIsle: what of a new screenshot is copied.
+    Shots,
     Power,
     /// The languages to choose from.
     Language,
@@ -108,6 +110,9 @@ pub enum Menu {
     Maker(smooth_platform::makers::Maker, String),
     /// Utility: of the search button.
     Search,
+    /// Utility: the menu of a program with a tray icon, where it does not paint that itself.
+    #[cfg(not(windows))]
+    Program(String, Vec<smooth_platform::tray::Row>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,6 +304,9 @@ pub enum Act {
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
+    /// GlassIsle: one of the buttons it came with.
+    #[cfg(not(windows))]
+    NoteButton(u32, usize),
     NotesClear,
     CopyCode,
     Day(Date),
@@ -328,6 +336,9 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    /// Utility: a line in the menu of a program, and whether more are behind it.
+    #[cfg(not(windows))]
+    TrayPick(String, i32, bool),
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
@@ -343,6 +354,9 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// GlassIsle: the computer does not go to sleep by itself, or it may again.
+    #[cfg(not(windows))]
+    Awake,
     Quit,
     RestartExplorer,
 }
@@ -467,6 +481,8 @@ pub struct State {
     /// Local time in seconds.
     pub now: i64,
     pub user: String,
+    /// Linux: the picture of that user, as an icon to ask for.
+    pub own_face: Option<String>,
 
     pub apps: Vec<os::apps::App>,
     pub wins: Vec<os::wins::Win>,
@@ -474,6 +490,8 @@ pub struct State {
     pub owner: HashMap<isize, String>,
     pub names: HashMap<String, String>,
     pub active: isize,
+    /// GlassIsle: the window in use, also while a panel of the bar has the keyboard.
+    pub front: isize,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
@@ -591,6 +609,9 @@ pub struct State {
     pub results: Vec<Hit>,
     /// Everything that can be set in Windows, for the search.
     pub tasks_of_windows: Vec<smooth_platform::tasks::Task>,
+    /// Linux: sets of icons to choose from.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub icon_themes: Vec<String>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -605,6 +626,9 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub claude_ready: bool,
+    /// GlassIsle: the computer is kept awake.
+    #[cfg(not(windows))]
+    pub awake: bool,
     /// Utility: the connected screens, the main one first, and what to call them. Known while the settings are open.
     pub connected: Vec<(String, String)>,
     pub autostart: bool,
@@ -684,6 +708,16 @@ impl State {
         };
         self.look.accent.map(|(on_dark, on_light)| if dark { smooth_core::color::readable(smooth_core::color::rgb(on_dark)) } else { smooth_core::color::rgb(on_light) })
     }
+    /// Utility: these colours on the surface that was chosen. On Windows it is always glass.
+    #[cfg(not(windows))]
+    pub fn on_surface(&self, p: Palette) -> Palette {
+        use smooth_core::config::Surface;
+        match self.cfg.look.surface {
+            Surface::Pure => p.pure(),
+            Surface::Wallpaper => p.washed(self.accent),
+            Surface::Glass => p,
+        }
+    }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
@@ -694,11 +728,13 @@ impl State {
             accent,
             now,
             user: String::new(),
+            own_face: None,
             apps: vec![],
             wins: vec![],
             owner: Default::default(),
             names: Default::default(),
             active: 0,
+            front: 0,
             attention: Default::default(),
             agents: None,
             tasks: vec![],
@@ -785,6 +821,7 @@ impl State {
             field: None,
             results: vec![],
             tasks_of_windows: vec![],
+            icon_themes: vec![],
             clips: vec![],
             sort: Sort::All,
             selected: 0,
@@ -795,6 +832,8 @@ impl State {
             monitor: 0,
             main: 0,
             claude_ready: false,
+            #[cfg(not(windows))]
+            awake: false,
             connected: vec![],
             autostart: false,
         }
@@ -864,6 +903,16 @@ impl State {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).to_string()
+    }
+    /// Whether the settings ask for dark. A panel may have other colours, those of the window it lies on.
+    pub fn dark(&self) -> bool {
+        use smooth_core::config::Theme;
+        match self.cfg.look.theme {
+            _ if cfg!(windows) => self.pal.dark,
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::Auto => self.look.dark,
+        }
     }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {

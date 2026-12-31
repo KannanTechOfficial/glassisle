@@ -3,16 +3,9 @@ pub mod gfx;
 pub mod glass;
 mod icons;
 pub mod painter;
+pub mod stage;
 mod text;
 
 pub use gfx::Gfx;
 pub use painter::{Align, Bitmap, Painter, TextStyle};
 
-/// What the switchers with a depth have to know.
-pub mod stage {
-    const GLOSS: f32 = 0.42;
-    /// How strong a reflection is at the place where it begins.
-    pub const fn gloss() -> f32 {
-        GLOSS
-    }
-}

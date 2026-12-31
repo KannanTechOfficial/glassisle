@@ -1,6 +1,6 @@
 pub use crate::gpu::Gpu;
 pub use smooth_core::stats::{By, Instance, Process};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -82,6 +82,12 @@ fn read(path: &str) -> String {
 #[derive(Default)]
 pub struct Sampler {
     cpu: (u64, u64),
+    cards: crate::gpu::Cards,
+    drives: HashMap<String, (u64, Instant)>,
+    /// Processor time of each process, what it is, and that of all together.
+    each: HashMap<Instance, (u64, String)>,
+    whole: u64,
+    each_at: Option<Instant>,
     net: Option<(Instant, u64, u64)>,
 }
 
@@ -124,8 +130,125 @@ impl Sampler {
         if ask.disks {
             s.disks = disks();
         }
+        if ask.disk_activity {
+            self.activity(&mut s.disks);
+        } else {
+            self.drives.clear();
+        }
+        if ask.gpu {
+            s.gpus = self.cards.sample(ask.celsius, &ask.card);
+        } else {
+            self.cards.rest();
+        }
         s
     }
+    /// How much of the graphics cards each process used, by the last `sample`.
+    pub fn graphics(&self) -> HashMap<u32, f32> {
+        self.cards.programs()
+    }
+    fn activity(&mut self, disks: &mut [Disk]) {
+        let (mounts, stats, now) = (mounts(), read("/proc/diskstats"), Instant::now());
+        let mut seen = HashMap::new();
+        for d in disks {
+            let Some(drive) = mounts.iter().find(|m| m.1 == d.at).and_then(|m| drive_of(&m.0)) else { continue };
+            let Some((_, _, ticks)) = counted(&stats, &drive) else { continue };
+            if let Some((was, at)) = self.drives.get(&drive) {
+                d.busy = (ticks.saturating_sub(*was) as f64 / 1000.0 / (now - *at).as_secs_f64().max(0.05)).min(1.0) as f32;
+            }
+            seen.insert(drive, (ticks, now));
+        }
+        self.drives = seen;
+    }
+    /// Forget the times of the processes, so that looking again starts fresh.
+    pub fn clear_top(&mut self) {
+        (self.each, self.whole, self.each_at) = Default::default();
+    }
+    /// The hungriest programs, with the processes that work for them. `windows`: which have a window.
+    pub fn top(&mut self, n: usize, by: By, windows: &HashSet<u32>) -> Vec<Process> {
+        if self.each_at.is_some_and(|t| t.elapsed().as_secs() > 5) {
+            self.clear_top();
+        }
+        let whole = jiffies();
+        let past = whole.saturating_sub(self.whole).max(1);
+        let fresh = self.each_at.is_none();
+        let mut seen = HashMap::new();
+        let mut samples = vec![];
+        for p in crate::procs::all() {
+            // Threads of the kernel are not programs.
+            if p.parent == 2 || p.pid == 2 {
+                continue;
+            }
+            let id = Instance { pid: p.pid, started: p.started };
+            let old = self.each.remove(&id);
+            let cpu = old.as_ref().filter(|_| !fresh).map_or(0.0, |o| p.used.saturating_sub(o.0) as f32 / past as f32);
+            let exe = old.map(|o| o.1).unwrap_or_else(|| Some(crate::procs::path(p.pid)).filter(|e| !e.is_empty()).unwrap_or(p.name));
+            seen.insert(id, (p.used, exe.clone()));
+            // What starts programs is not what they work for.
+            let parent = if crate::procs::launcher(p.parent) { 0 } else { p.parent };
+            samples.push(smooth_core::stats::Sample { id, parent, exe, cpu, memory: p.memory });
+        }
+        (self.each, self.whole, self.each_at) = (seen, whole, Some(Instant::now()));
+        let gpu = |all: &[Instance]| self.cards.program(&all.iter().map(|i| i.pid).collect::<Vec<_>>());
+        smooth_core::stats::top(&samples, windows, n, by, gpu)
+    }
+}
+
+/// Time of all processors together, in the unit the kernel counts in.
+pub(crate) fn jiffies() -> u64 {
+    read("/proc/stat").lines().next().unwrap_or_default().split_whitespace().skip(1).take(8).filter_map(|n| n.parse::<u64>().ok()).sum()
+}
+/// All memory of the computer, in bytes.
+pub(crate) fn memory() -> u64 {
+    read("/proc/meminfo").split_whitespace().nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) << 10
+}
+/// Which device is mounted where; each only once.
+pub(crate) fn mounts() -> Vec<(String, String)> {
+    let mut seen = HashSet::new();
+    let all = read("/proc/self/mounts");
+    let one = |l: &str| {
+        let mut f = l.split_whitespace();
+        Some((f.next()?.to_string(), f.next()?.replace("\\040", " ")))
+    };
+    all.lines().filter_map(one).filter(|(d, _)| d.starts_with("/dev/") && !d.starts_with("/dev/loop") && seen.insert(d.clone())).collect()
+}
+/// `/dev/nvme0n1p2` is on `nvme0n1`, and one that is encrypted on whatever is below it.
+pub(crate) fn drive_of(dev: &str) -> Option<String> {
+    let real = std::fs::canonicalize(dev).ok()?;
+    let mut name = real.file_name()?.to_string_lossy().into_owned();
+    for _ in 0..4 {
+        let dir = std::fs::canonicalize(format!("/sys/class/block/{name}")).ok()?;
+        if dir.join("partition").exists() {
+            return Some(dir.parent()?.file_name()?.to_string_lossy().into_owned());
+        }
+        match std::fs::read_dir(dir.join("slaves")).ok().and_then(|mut d| d.next()?.ok()) {
+            Some(below) => name = below.file_name().to_string_lossy().into_owned(),
+            None => return Some(name),
+        }
+    }
+    Some(name)
+}
+/// Bytes read and written, and milliseconds at work.
+pub(crate) fn counted(diskstats: &str, drive: &str) -> Option<(u64, u64, u64)> {
+    let f: Vec<&str> = diskstats.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|f| f.get(2) == Some(&drive))?;
+    let n = |k: usize| f.get(k)?.parse::<u64>().ok();
+    Some((n(5)? * 512, n(9)? * 512, n(12)?))
+}
+/// The network adapters there are to choose from.
+pub fn adapters() -> Vec<Adapter> {
+    let mut v: Vec<String> = std::fs::read_dir("/sys/class/net").into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != "lo").collect();
+    v.sort();
+    v.into_iter().map(|n| Adapter { id: n.clone(), name: n }).collect()
+}
+
+/// Whether a list may offer to end it: not what the session itself needs, and of what belongs to the system only what has a window.
+pub fn may_end(p: &Process) -> bool {
+    let own = std::env::current_exe().unwrap_or_default();
+    let name = p.exe.rsplit('/').next().unwrap_or_default();
+    p.exe.starts_with('/') && std::path::Path::new(&p.exe) != own && !crate::procs::needed(name) && (p.window || !p.exe.starts_with("/usr/lib/systemd") && !p.exe.contains("/libexec/"))
+}
+/// End a program and all that works for it.
+pub fn end(p: &Process) -> bool {
+    may_end(p) && crate::procs::end_all(p.all.iter().map(|i| (i.pid, i.started as i64)).collect())
 }
 
 /// The drives with files of the user, that of the system first. Each only once, wherever it is mounted.

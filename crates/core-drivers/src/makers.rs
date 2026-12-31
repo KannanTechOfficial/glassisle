@@ -541,6 +541,10 @@ pub fn search(
     devices: &[DeviceDriver],
     chipset: Option<&str>,
 ) -> (Vec<MakerUpdate>, Vec<SourceState>) {
+    // What they offer there is for Windows.
+    if cfg!(not(windows)) {
+        return (Vec::new(), Vec::new());
+    }
     let windows_11 = crate::catalog::WindowsVersion::current().eleven;
     let geforce = devices
         .iter()

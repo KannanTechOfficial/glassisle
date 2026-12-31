@@ -19,7 +19,7 @@
 
 use core_model::{DiskHealth, DiskInfo, DiskSmart};
 
-use super::smart_native::{self, NativeSmart};
+use super::smart_native::NativeSmart;
 
 /// Bus and media type of a physical drive, from `MSFT_PhysicalDisk`.
 #[derive(Debug, Clone, Default)]
@@ -144,11 +144,9 @@ impl StorageMap {
             return (
                 DiskHealth::Unknown {
                     reason: if self.predict_queried {
-                        "No SMART data for this volume - run as administrator to read drive health"
-                            .to_owned()
+                        format!("No SMART data for this volume{ASK}")
                     } else {
-                        "SMART predictive status is not exposed on this machine - run as administrator to read it"
-                            .to_owned()
+                        format!("SMART predictive status is not exposed on this machine{ASK}")
                     },
                 },
                 None,
@@ -180,9 +178,7 @@ impl StorageMap {
         }
         (
             DiskHealth::Unknown {
-                reason: format!(
-                    "Drive {index} reports no SMART status - run as administrator to read it"
-                ),
+                reason: format!("Drive {index} reports no SMART status{ASK}"),
             },
             Some(index),
         )
@@ -235,6 +231,9 @@ fn explain_native_error(error: &str, info: Option<&PhysicalInfo>) -> String {
 
 /// Normalizes a mount point to a Windows volume root like `C:`.
 fn volume_root(mount: &str) -> Option<String> {
+    if cfg!(not(windows)) && mount.starts_with('/') {
+        return Some(mount.to_owned());
+    }
     let mut chars = mount.chars();
     let letter = chars.next()?;
     if !letter.is_ascii_alphabetic() || chars.next() != Some(':') {
@@ -476,7 +475,7 @@ pub fn read_storage_map() -> StorageMap {
         let nvme = info.is_some_and(|info| info.bus_type == 17);
         let ssd = info.is_some_and(|info| info.media_type == 4) || nvme;
         map.native
-            .push((index, smart_native::read(index, nvme, ssd)));
+            .push((index, super::smart_native::read(index, nvme, ssd)));
     }
 
     map
@@ -496,10 +495,341 @@ fn quoted_device_id(association: &str) -> Option<String> {
     Some(id.to_owned())
 }
 
+/// The drives of this computer, with what UDisks has read out of them. It asks
+/// the drives as a service of the system, so nobody needs to be administrator.
 #[cfg(not(windows))]
 pub fn read_storage_map() -> StorageMap {
-    StorageMap::default()
+    linux::read()
 }
+
+#[cfg(not(windows))]
+mod linux {
+    use super::{DiskHealth, DriveModel, NativeSmart, PhysicalInfo, StorageMap};
+    use serde_json::Value;
+    use std::path::Path;
+    use std::process::Command;
+
+    const SERVICE: &str = "org.freedesktop.UDisks2";
+    const NVME: &str = "org.freedesktop.UDisks2.NVMe.Controller";
+    const ATA: &str = "org.freedesktop.UDisks2.Drive.Ata";
+
+    fn call(object: &str, interface: &str, method: &str, rest: &[&str]) -> Option<Value> {
+        let output = Command::new("busctl")
+            .args([
+                "--json=short",
+                "--timeout=5",
+                "call",
+                SERVICE,
+                object,
+                interface,
+                method,
+            ])
+            .args(rest)
+            .output()
+            .ok()?;
+        let answer: Value = serde_json::from_slice(&output.stdout).ok()?;
+        answer.get("data")?.get(0).cloned()
+    }
+
+    /// The drives themselves, without the ones that only stand for a file or
+    /// for memory.
+    fn drives() -> Vec<String> {
+        let mut all: Vec<String> = std::fs::read_dir("/sys/block")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| {
+                !["loop", "ram", "zram", "dm-", "md", "sr", "fd", "nbd"]
+                    .iter()
+                    .any(|start| name.starts_with(start))
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    /// The drive a partition is on, also through LUKS and LVM.
+    pub(super) fn drive_of(class: &Path, device: &str, drives: &[String]) -> Option<String> {
+        let mut name = device.to_owned();
+        for _ in 0..6 {
+            if drives.contains(&name) {
+                return Some(name);
+            }
+            let folder = class.join(&name);
+            let below = std::fs::read_dir(folder.join("slaves"))
+                .ok()
+                .and_then(|mut all| all.next()?.ok())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned());
+            name = match below {
+                Some(below) => below,
+                // `/sys/devices/.../nvme0n1/nvme0n1p2`
+                None => std::fs::canonicalize(folder)
+                    .ok()?
+                    .parent()?
+                    .file_name()?
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+        }
+        None
+    }
+
+    fn number(value: &Value) -> Option<u64> {
+        value.get("data")?.as_u64()
+    }
+
+    /// Kelvin as degrees.
+    fn degrees(kelvin: f64) -> Option<u8> {
+        let celsius = kelvin - 273.15;
+        (1.0..=150.0)
+            .contains(&celsius)
+            .then_some(celsius.round() as u8)
+    }
+
+    pub(super) fn nvme(properties: &Value, attributes: &Value) -> NativeSmart {
+        let used = number(&attributes["percent_used"]).map(|used| used.min(255) as u8);
+        let life = used.map(|used| 100u8.saturating_sub(used));
+        let warnings: Vec<&str> = properties["SmartCriticalWarning"]["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let errors = number(&attributes["media_errors"]);
+        let health = if !warnings.is_empty() {
+            DiskHealth::Critical {
+                reason: format!("The drive warns: {}", warnings.join(", ")),
+            }
+        } else if let Some(life) = life {
+            DiskHealth::from_wear(life)
+        } else {
+            DiskHealth::Good
+        };
+        NativeSmart {
+            source: "NVMe health log",
+            health_percent: life,
+            percentage_used: used,
+            temperature_c: number(&properties["SmartTemperature"]).and_then(|k| degrees(k as f64)),
+            power_on_hours: number(&properties["SmartPowerOnHours"])
+                .and_then(|hours| u32::try_from(hours).ok()),
+            uncorrectable_errors: errors,
+            data_read_bytes: number(&attributes["total_data_read"]),
+            data_written_bytes: number(&attributes["total_data_written"]),
+            health: Some(health),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn ata(properties: &Value) -> Result<NativeSmart, String> {
+        if properties["SmartSupported"]["data"] != true {
+            return Err("This drive has no SMART".to_owned());
+        }
+        if properties["SmartEnabled"]["data"] != true {
+            return Err("SMART is switched off in this drive".to_owned());
+        }
+        let bad = properties["SmartNumBadSectors"]["data"]
+            .as_i64()
+            .and_then(|count| u64::try_from(count).ok());
+        let health = if properties["SmartFailing"]["data"] == true {
+            DiskHealth::Critical {
+                reason: "The drive says that it is about to fail".to_owned(),
+            }
+        } else if bad.is_some_and(|bad| bad > 0) {
+            DiskHealth::Warning {
+                reason: "The drive has replaced damaged sectors".to_owned(),
+            }
+        } else {
+            DiskHealth::Good
+        };
+        Ok(NativeSmart {
+            source: "ATA SMART",
+            temperature_c: properties["SmartTemperature"]["data"]
+                .as_f64()
+                .and_then(degrees),
+            power_on_hours: number(&properties["SmartPowerOnSeconds"])
+                .and_then(|seconds| u32::try_from(seconds / 3600).ok()),
+            reallocated_sectors: bad,
+            health: Some(health),
+            ..Default::default()
+        })
+    }
+
+    /// Some drives are listed without a word about which device they are.
+    pub(super) fn drive_called<'a>(
+        all: &'a serde_json::Map<String, Value>,
+        model: &str,
+        serial: &str,
+    ) -> Option<&'a str> {
+        let is = |drive: &Value, what: &str, wanted: &str| {
+            !wanted.is_empty()
+                && drive["org.freedesktop.UDisks2.Drive"][what]["data"]
+                    .as_str()
+                    .is_some_and(|said| said.trim() == wanted)
+        };
+        let by = |what: &'static str, wanted: String| {
+            let mut found = all
+                .iter()
+                .filter(move |(_, drive)| is(drive, what, &wanted));
+            // Two of the same kind cannot be told apart by their model.
+            found.next().filter(|_| found.next().is_none())
+        };
+        by("Serial", serial.to_owned())
+            .or_else(|| by("Model", model.to_owned()))
+            .map(|(path, _)| path.as_str())
+    }
+
+    pub fn read() -> StorageMap {
+        let mut map = StorageMap::default();
+        let drives = drives();
+        let objects = call(
+            "/org/freedesktop/UDisks2",
+            "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects",
+            &[],
+        );
+        map.predict_queried = objects.is_some();
+        for (index, name) in (0u32..).zip(&drives) {
+            let read = |file: &str| {
+                std::fs::read_to_string(Path::new("/sys/block").join(name).join(file))
+                    .map(|text| text.trim().to_owned())
+                    .unwrap_or_default()
+            };
+            let model = read("device/model");
+            let link = std::fs::canonicalize(Path::new("/sys/block").join(name))
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let info = PhysicalInfo {
+                bus_type: if name.starts_with("nvme") {
+                    17
+                } else if link.contains("/usb") {
+                    7
+                } else {
+                    11
+                },
+                media_type: if read("queue/rotational") == "1" {
+                    3
+                } else {
+                    4
+                },
+                name: model.clone(),
+            };
+            map.info.push((index, info));
+            map.drives.push(DriveModel { index, model });
+            let Some(all) = objects.as_ref().and_then(Value::as_object) else {
+                continue;
+            };
+            let object = all
+                .get(&format!("/org/freedesktop/UDisks2/block_devices/{name}"))
+                .and_then(|block| block["org.freedesktop.UDisks2.Block"]["Drive"]["data"].as_str())
+                .filter(|drive| all.contains_key(*drive))
+                .or_else(|| {
+                    drive_called(
+                        all,
+                        &map.drives[index as usize].model,
+                        &read("device/serial"),
+                    )
+                })
+                .unwrap_or_default();
+            let Some(drive) = all.get(object) else {
+                continue;
+            };
+            let reading = if let Some(properties) = drive.get(NVME) {
+                let attributes = call(object, NVME, "SmartGetAttributes", &["a{sv}", "0"])
+                    .unwrap_or(Value::Null);
+                Ok(nvme(properties, &attributes))
+            } else if let Some(properties) = drive.get(ATA) {
+                ata(properties)
+            } else {
+                Err("The drive does not report its health".to_owned())
+            };
+            map.native.push((index, reading));
+        }
+        let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+        for line in mounts.lines() {
+            let mut words = line.split(' ');
+            let (Some(device), Some(place)) = (words.next(), words.next()) else {
+                continue;
+            };
+            if !device.starts_with("/dev/") {
+                continue;
+            }
+            // `/dev/mapper/root` leads to `/dev/dm-0`.
+            let Some(device) = std::fs::canonicalize(device)
+                .ok()
+                .and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+            else {
+                continue;
+            };
+            if let Some(index) = drive_of(Path::new("/sys/class/block"), &device, &drives)
+                .and_then(|drive| drives.iter().position(|name| *name == drive))
+            {
+                let place = place.replace("\\040", " ");
+                map.volume_to_drive.push((place, index as u32));
+            }
+        }
+        map
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use serde_json::json;
+
+        #[test]
+        fn reads_the_health_of_an_nvme_drive() {
+            let properties = json!({"SmartCriticalWarning": {"data": []}, "SmartPowerOnHours": {"data": 6186}, "SmartTemperature": {"data": 308}});
+            let attributes = json!({"percent_used": {"data": 8}, "media_errors": {"data": 0}, "total_data_written": {"data": 52_169_555_456_000_u64}});
+            let smart = nvme(&properties, &attributes);
+            assert_eq!(smart.health_percent, Some(92));
+            assert_eq!(
+                (smart.temperature_c, smart.power_on_hours),
+                (Some(35), Some(6186))
+            );
+            assert_eq!(smart.health, Some(DiskHealth::from_wear(92)));
+            let bad = json!({"SmartCriticalWarning": {"data": ["spare"]}});
+            assert!(matches!(
+                nvme(&bad, &Value::Null).health,
+                Some(DiskHealth::Critical { .. })
+            ));
+        }
+
+        #[test]
+        fn finds_a_drive_by_its_serial_number_or_model() {
+            let drive = |model: &str, serial: &str| json!({"org.freedesktop.UDisks2.Drive": {"Model": {"data": model}, "Serial": {"data": serial}}});
+            let all = json!({"/a": drive("SSD", "1"), "/b": drive("SSD", "2"), "/c": drive("HDD", ""), "/d": {}});
+            let all = all.as_object().unwrap();
+            assert_eq!(drive_called(all, "SSD", "2"), Some("/b"));
+            assert_eq!(drive_called(all, "SSD", ""), None);
+            assert_eq!(drive_called(all, "HDD", "9"), Some("/c"));
+            assert_eq!(drive_called(all, "", ""), None);
+        }
+
+        #[test]
+        fn reads_the_health_of_a_sata_drive() {
+            let mut drive = json!({"SmartSupported": {"data": true}, "SmartEnabled": {"data": true}, "SmartFailing": {"data": false}, "SmartNumBadSectors": {"data": 0}, "SmartPowerOnSeconds": {"data": 7200}, "SmartTemperature": {"data": 310.15}});
+            let smart = ata(&drive).unwrap();
+            assert_eq!(
+                (smart.power_on_hours, smart.temperature_c),
+                (Some(2), Some(37))
+            );
+            assert_eq!(smart.health, Some(DiskHealth::Good));
+            drive["SmartFailing"]["data"] = json!(true);
+            assert!(matches!(
+                ata(&drive).unwrap().health,
+                Some(DiskHealth::Critical { .. })
+            ));
+            assert!(ata(&json!({})).is_err());
+        }
+    }
+}
+
+/// On Linux nobody has to be an administrator for it.
+const ASK: &str = if cfg!(windows) {
+    " - run as administrator to read it"
+} else {
+    ""
+};
 
 /// Enriches a disk list with predictive-failure readings and SMART counters
 /// where possible. Unmatched disks keep an explicit "Unknown" reason.

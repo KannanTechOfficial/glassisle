@@ -220,15 +220,15 @@ impl Plan {
         let wants = self
             .visible()
             .iter()
-            .map(|s| {
-                let h = &self.homes[s];
+            .filter_map(|s| {
+                let h = self.homes.get(s)?;
                 let to = self.pose(after[s], h);
                 let from = match before.get(s) {
                     _ if first => h.seen(),
                     Some(old) if same => self.pose(*old, h).unseen(),
                     _ => Pose { size: to.size * 0.92, ..to.unseen() },
                 };
-                self.want(*s, h, to, from, jump(s, h))
+                Some(self.want(*s, h, to, from, jump(s, h)))
             })
             .collect();
         let exits = after.iter().filter(|a| !self.shown(*a.1)).filter_map(|(s, p)| Some((*s, self.homes.get(s)?, p))).map(|(s, h, p)| (s, jump(&s, h).map_or(self.pose(*p, h).unseen(), |j| j.0))).collect();
@@ -246,7 +246,9 @@ impl Plan {
         let all: Vec<isize> = to.iter().chain(rest).filter(|s| seen.contains(s)).copied().collect();
         let mut wants = self.start(&all);
         for w in wants.iter_mut().filter(|w| Some(w.source) == to) {
-            w.to = self.homes[&w.source].pose;
+            if let Some(h) = self.homes.get(&w.source) {
+                w.to = h.pose;
+            }
         }
         wants
     }
@@ -260,7 +262,7 @@ impl Plan {
     pub fn at(&self, x: f32, y: f32) -> Option<isize> {
         let camera = self.room.camera();
         self.visible().into_iter().find(|s| {
-            let h = &self.homes[s];
+            let Some(h) = self.homes.get(s) else { return false };
             let i = self.list.iter().position(|x| x == s).unwrap_or(0);
             inside(&self.pose(self.place(i), h).corners(&camera, h.size), x, y)
         })

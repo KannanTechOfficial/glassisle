@@ -1,8 +1,8 @@
 # Agent instructions
 
-Windows All-in-One Utility: a Tauri 2 + React desktop app for Windows
-maintenance, monitoring and debloating, written in Rust with a TypeScript
-frontend.
+GlassIsle: a Tauri 2 + React desktop app for Windows and Linux (KDE Plasma 6)
+maintenance, monitoring and debloating, with a bar of glass islands, written in
+Rust with a TypeScript frontend. See `docs/linux.md` for Linux.
 
 ## Commands
 

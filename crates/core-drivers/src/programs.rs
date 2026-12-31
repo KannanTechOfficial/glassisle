@@ -495,6 +495,316 @@ pub fn report(
     ignored: &std::collections::HashSet<String>,
     vendor_ids: &[String],
 ) -> ProgramsReport {
+    #[cfg(not(windows))]
+    {
+        let _ = (dir, vendor_ids);
+        let mut report = linux::report();
+        for program in &mut report.programs {
+            program.ignored = ignored.contains(&ignore_id(&program.id));
+        }
+        report
+    }
+    #[cfg(windows)]
+    report_of_winget(dir, ignored, vendor_ids)
+}
+
+/// Updates several at once where that saves questions for the password: what
+/// became of each. Those that are not in it are updated one by one.
+pub fn update_together(
+    ids: &[String],
+) -> std::collections::HashMap<String, Result<String, String>> {
+    #[cfg(not(windows))]
+    return linux::update_together(ids);
+    #[cfg(windows)]
+    {
+        let _ = ids;
+        Default::default()
+    }
+}
+
+/// `apt-get` with the rights of the administrator, for which the desktop asks.
+#[cfg(not(windows))]
+pub(crate) fn apt(how: &[&str], packages: &[&str]) -> Result<(), String> {
+    let is_package = |name: &&str| {
+        name.starts_with(|letter: char| letter.is_ascii_alphanumeric())
+            && name
+                .chars()
+                .all(|letter| letter.is_ascii_alphanumeric() || "+-.:".contains(letter))
+    };
+    if !packages.iter().all(|name| is_package(&name)) {
+        return Err("Unknown package.".into());
+    }
+    let mut args = vec!["env", "DEBIAN_FRONTEND=noninteractive", "apt-get"];
+    // Nobody can answer here: settings that were changed by hand stay as they are.
+    args.extend([
+        "-o",
+        "Dpkg::Options::=--force-confdef",
+        "-o",
+        "Dpkg::Options::=--force-confold",
+    ]);
+    args.extend(how);
+    args.extend(["-y", "--"]);
+    args.extend(packages);
+    let output = run_hidden("pkexec", &args).map_err(|error| error.to_string())?;
+    match output.code {
+        Some(0) => Ok(()),
+        Some(126 | 127) => Err("The installation was cancelled.".into()),
+        _ => Err(output
+            .stderr
+            .lines()
+            .rfind(|line| line.starts_with("E:"))
+            .unwrap_or("apt failed")
+            .to_owned()),
+    }
+}
+
+/// The packages of the distribution, Flatpak and Snap.
+#[cfg(not(windows))]
+mod linux {
+    use std::collections::{HashMap, HashSet};
+
+    use super::{Program, ProgramsReport, apt, now_ms, run_hidden};
+
+    fn said(program: &str, args: &[&str]) -> Option<String> {
+        run_hidden(program, args)
+            .ok()
+            .filter(|output| output.success)
+            .map(|output| output.stdout)
+    }
+
+    fn program(id: String, name: &str, publisher: &str, installed: &str, latest: &str) -> Program {
+        Program {
+            id,
+            name: name.to_owned(),
+            publisher: publisher.to_owned(),
+            installed: installed.to_owned(),
+            latest: latest.to_owned(),
+            outdated: installed != latest,
+            ignored: false,
+        }
+    }
+
+    /// `name/suite 1.2 amd64 [upgradable from: 1.1]`, as name, new and old.
+    pub fn upgradable(all: &str) -> HashMap<&str, &str> {
+        all.lines()
+            .filter_map(|line| {
+                let (name, rest) = line.split_once('/')?;
+                Some((name, rest.split(' ').nth(1)?))
+            })
+            .collect()
+    }
+
+    /// `/usr/share/applications/x.desktop` lies in which package: those are
+    /// what people know as programs.
+    fn with_a_window() -> HashSet<String> {
+        let files: Vec<String> = std::fs::read_dir("/usr/share/applications")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path().to_string_lossy().into_owned())
+            .filter(|path| path.ends_with(".desktop"))
+            .collect();
+        let mut args = vec!["-S"];
+        args.extend(files.iter().map(String::as_str));
+        // It fails if one of them belongs to no package, and still names the others.
+        let output = run_hidden("dpkg-query", &args).map(|output| output.stdout);
+        output
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .flat_map(|(names, _)| names.split(", "))
+            .map(|name| name.split(':').next().unwrap_or(name).to_owned())
+            .collect()
+    }
+
+    fn of_apt() -> Option<(Vec<Program>, usize)> {
+        let format = "-f=${db:Status-Status}\\t${Package}\\t${Version}\\t${Maintainer}\\n";
+        let packages = said("dpkg-query", &["-W", format])?;
+        let list = said("apt", &["list", "--upgradable"]).unwrap_or_default();
+        let (new, shown) = (upgradable(&list), with_a_window());
+        let mut count = 0;
+        let all = packages
+            .lines()
+            .filter_map(|line| {
+                let mut parts = line.strip_prefix("installed\t")?.split('\t');
+                let (name, version) = (parts.next()?, parts.next()?);
+                count += 1;
+                let latest = new.get(name);
+                if latest.is_none() && !shown.contains(name) {
+                    return None;
+                }
+                // Only the name: the address behind it is nobody's business here.
+                let maker = parts.next().unwrap_or_default();
+                let maker = maker.split(" <").next().unwrap_or_default();
+                let latest = latest.unwrap_or(&version);
+                Some(program(format!("apt:{name}"), name, maker, version, latest))
+            })
+            .collect();
+        Some((all, count))
+    }
+
+    fn of_flatpak() -> Vec<Program> {
+        let columns = "--columns=application,name,version";
+        let Some(all) = said("flatpak", &["list", "--app", columns]) else {
+            return Vec::new();
+        };
+        let news =
+            said("flatpak", &["remote-ls", "--updates", "--app", columns]).unwrap_or_default();
+        let new: HashMap<&str, &str> = news
+            .lines()
+            .filter_map(|line| {
+                let mut parts = line.split('\t');
+                Some((parts.next()?, parts.nth(1).unwrap_or_default()))
+            })
+            .collect();
+        all.lines()
+            .filter_map(|line| {
+                let mut parts = line.split('\t');
+                let (id, name) = (parts.next()?, parts.next()?);
+                let version = parts.next().unwrap_or_default();
+                let mut one = program(
+                    format!("flatpak:{id}"),
+                    name,
+                    "Flatpak",
+                    version,
+                    new.get(id)
+                        .copied()
+                        .filter(|new| !new.is_empty())
+                        .unwrap_or(version),
+                );
+                // A new build may have the same number.
+                one.outdated = new.contains_key(id);
+                Some(one)
+            })
+            .collect()
+    }
+
+    /// Those that are there, without the parts others need.
+    fn of_snap() -> Vec<Program> {
+        let news = said("snap", &["refresh", "--list"]).unwrap_or_default();
+        let new: HashMap<&str, &str> = news
+            .lines()
+            .skip(1)
+            .filter_map(|line| {
+                let mut parts = line.split_whitespace();
+                Some((parts.next()?, parts.next()?))
+            })
+            .collect();
+        said("snap", &["list"])
+            .unwrap_or_default()
+            .lines()
+            .skip(1)
+            .filter_map(|line| {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                let (name, version) = (*parts.first()?, *parts.get(1)?);
+                let part = parts
+                    .last()
+                    .is_some_and(|notes| notes.contains("base") || notes.contains("snapd"));
+                if part && !new.contains_key(name) {
+                    return None;
+                }
+                let mut one = program(
+                    format!("snap:{name}"),
+                    name,
+                    parts.get(4).map_or("", |maker| maker.trim_end_matches('*')),
+                    version,
+                    new.get(name).copied().unwrap_or(version),
+                );
+                one.outdated = new.contains_key(name);
+                Some(one)
+            })
+            .collect()
+    }
+
+    pub fn report() -> ProgramsReport {
+        let (apt, flatpak, snap) = std::thread::scope(|scope| {
+            let (flatpak, snap) = (scope.spawn(of_flatpak), scope.spawn(of_snap));
+            (
+                of_apt(),
+                flatpak.join().unwrap_or_default(),
+                snap.join().unwrap_or_default(),
+            )
+        });
+        let error = apt
+            .is_none()
+            .then(|| "The packages of the system could not be read: only Debian, Ubuntu and what is made from them have apt.".to_owned());
+        let (mut programs, mut tracked) = apt.unwrap_or_default();
+        tracked += flatpak.len() + snap.len();
+        programs.extend(flatpak);
+        programs.extend(snap);
+        programs.sort_by_key(|program| (!program.outdated, program.name.to_lowercase()));
+        ProgramsReport {
+            checked_at_ms: now_ms(),
+            tracked,
+            programs,
+            unknown: 0,
+            gear: Vec::new(),
+            unnamed_gear: false,
+            winget_available: true,
+            error,
+        }
+    }
+
+    /// Letters, digits and what these names have; never an option.
+    fn is_name(name: &str) -> bool {
+        name.starts_with(|letter: char| letter.is_ascii_alphanumeric())
+            && name
+                .chars()
+                .all(|letter| letter.is_ascii_alphanumeric() || "._+-".contains(letter))
+    }
+
+    pub fn update(id: &str) -> Result<String, String> {
+        let (from, name) = id.split_once(':').ok_or("Unknown program.")?;
+        if !is_name(name) {
+            return Err("Unknown program.".into());
+        }
+        let output = match from {
+            "apt" => {
+                return apt(&["install", "--only-upgrade"], &[name]).map(|()| "Updated.".into());
+            }
+            "flatpak" => run_hidden("flatpak", &["update", "-y", "--noninteractive", name]),
+            "snap" => run_hidden("pkexec", &["snap", "refresh", name]),
+            _ => return Err("Unknown program.".into()),
+        }
+        .map_err(|error| error.to_string())?;
+        if output.success {
+            return Ok("Updated.".into());
+        }
+        let last = output.stderr.lines().rfind(|line| line.trim().len() > 3);
+        Err(last.unwrap_or("The update failed.").trim().to_owned())
+    }
+
+    pub fn update_together(ids: &[String]) -> HashMap<String, Result<String, String>> {
+        let names: Vec<&str> = ids
+            .iter()
+            .filter_map(|id| id.strip_prefix("apt:"))
+            .collect();
+        if names.len() < 2 {
+            return HashMap::new();
+        }
+        let done = apt(&["install", "--only-upgrade"], &names);
+        ids.iter()
+            .filter(|id| id.starts_with("apt:"))
+            .map(|id| (id.clone(), done.clone().map(|()| "Updated.".to_owned())))
+            .collect()
+    }
+
+    #[test]
+    fn reads_what_apt_says() {
+        let list = "Listing...\nlibnvme1t64/tenacious 1.17.1-1 amd64 [upgradable from: 1.17-1]\n";
+        let new = upgradable(list);
+        assert_eq!((new.len(), new["libnvme1t64"]), (1, "1.17.1-1"));
+        assert!(is_name("org.kde.kate") && !is_name("-y") && !is_name("a b"));
+        assert!(update("apt:--help").is_err() && update("x:y").is_err());
+    }
+}
+
+#[cfg(windows)]
+fn report_of_winget(
+    dir: &Path,
+    ignored: &std::collections::HashSet<String>,
+    vendor_ids: &[String],
+) -> ProgramsReport {
     let installed = installed();
     let (mut programs, tracked, unknown, error) = check(dir, &installed);
     let gear = crate::gear::check(&installed, &programs, vendor_ids);
@@ -562,6 +872,14 @@ fn winget_outcome(code: Option<i32>, output: &str) -> Result<String, String> {
 /// Updates one program through winget. An installer that needs administrator
 /// rights shows its own question.
 pub fn update(id: &str) -> Result<String, String> {
+    #[cfg(not(windows))]
+    return linux::update(id);
+    #[cfg(windows)]
+    update_with_winget(id)
+}
+
+#[cfg(windows)]
+fn update_with_winget(id: &str) -> Result<String, String> {
     if !is_id(id) {
         return Err("Unknown program.".into());
     }

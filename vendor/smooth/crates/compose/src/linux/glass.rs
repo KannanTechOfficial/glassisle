@@ -73,8 +73,19 @@ impl Shadow {
         };
         let (tw, th) = (to.width() as i32, to.height() as i32);
         let xs: Vec<(i32, i32)> = (0..w).map(|i| (x0 + i, from(i, w))).filter(|x| (0..tw).contains(&x.0)).collect();
+        // Between the corners a row is the same all along.
+        let edge = (self.inset as i32).min(w / 2);
+        let (left, right) = ((x0 + edge).clamp(0, tw), (x0 + w - edge).clamp(0, tw));
+        let xs: Vec<(i32, i32)> = xs.into_iter().filter(|x| x.0 < left || x.0 >= right).collect();
         let px = to.pixels_mut();
         for (y, sy) in (0..h).map(|i| (y0 + i, from(i, h))).filter(|y| (0..th).contains(&y.0)) {
+            let alpha = self.px[((sy * self.n as i32 + self.n as i32 / 2) * 4 + 3) as usize];
+            if alpha > 0 && right > left {
+                let dark = PremultipliedColorU8::from_rgba(0, 0, 0, alpha).unwrap_or(PremultipliedColorU8::TRANSPARENT);
+                for to in &mut px[(y * tw + left) as usize..(y * tw + right) as usize] {
+                    *to = if alpha > to.alpha() { dark } else { *to };
+                }
+            }
             for &(x, sx) in &xs {
                 let alpha = self.px[((sy * self.n as i32 + sx) * 4 + 3) as usize];
                 let to = &mut px[(y * tw + x) as usize];
@@ -126,7 +137,31 @@ pub fn body(to: &mut Pixmap, a: Rect, radius: f32, behind: &Backdrop, c: &Palett
         let dy = (middle - a.cy()).abs() - (a.h / 2.0 - q);
         // Between these the whole row is inside.
         let whole = if (middle - a.cy()).abs() <= a.h / 2.0 - 0.5 { (a.x + q + 1.0, a.right() - q - 1.0) } else { (f32::MAX, f32::MIN) };
-        for x in x0..x1 {
+        // Nearly all of a panel: one ground for the whole row, and one page on it.
+        let ground = match behind {
+            Backdrop::Live => film,
+            _ => over(film, solid),
+        };
+        let mut plain = (0, 0);
+        if let ([(l, 255)], false, 255) = (&layers[..], matches!(behind, Backdrop::Wallpaper(..)), ground[3]) {
+            let ly = y - l.at.1;
+            let (from, to) = ((whole.0.min(1e6).ceil() as i32).max(x0).max(l.at.0), (whole.1.max(-1e6).floor() as i32).min(x1).min(l.at.0 + l.px.width() as i32));
+            if (0..l.px.height() as i32).contains(&ly) && to > from {
+                plain = (from, to);
+                let n = |x: i32, y: i32, w: u32| ((y * w as i32 + x) * 4) as usize;
+                let row = &mut data[n(from, y, tw as u32)..n(to, y, tw as u32)];
+                let page = &l.px.data()[n(from - l.at.0, ly, l.px.width())..n(to - l.at.0, ly, l.px.width())];
+                let base = ground.map(|v| v as u8);
+                for (d, s) in row.as_chunks_mut::<4>().0.iter_mut().zip(page.as_chunks::<4>().0) {
+                    *d = match s[3] {
+                        0 => base,
+                        255 => *s,
+                        _ => over(s.map(u32::from), ground).map(|v| v as u8),
+                    };
+                }
+            }
+        }
+        for x in (x0..x1).filter(|x| *x < plain.0 || *x >= plain.1) {
             let at = x as f32 + 0.5;
             let cover = if at > whole.0 && at < whole.1 {
                 255
@@ -207,6 +242,25 @@ mod tests {
         assert!(all.iter().all(|r| r.0 >= 10 && r.0 + r.2 <= 110 && r.1 >= 5 && r.1 + r.3 <= 45));
         assert!(all[0].2 < all[all.len() / 2].2, "narrower at the top");
         assert_eq!(rows(a, 0.0), [(10, 5, 100, 40)]);
+    }
+    /// The short way for one page on a plain ground gives the same picture as the long one, which two layers take.
+    #[test]
+    fn the_short_way_paints_the_same() {
+        let mut page = Pixmap::new(90, 50).unwrap();
+        for (n, p) in page.data_mut().chunks_exact_mut(4).enumerate() {
+            let a = (n % 7 * 51).min(255) as u8;
+            p.copy_from_slice(&[a / 3, a / 2, a, a]);
+        }
+        let clear = Pixmap::new(1, 1).unwrap();
+        for (behind, pal) in [(Backdrop::Solid, Palette::new(true, Color::WHITE, 0.62)), (Backdrop::Live, Palette::new(false, Color::WHITE, 0.62))] {
+            for a in [rect(10.0, 6.0, 100.0, 48.0), rect(-8.4, 3.3, 150.2, 70.7), rect(20.0, 10.0, 12.0, 9.0)] {
+                let one = Layer { px: &page, at: (14, 5), opacity: 1.0 };
+                let (mut short, mut long) = (Pixmap::new(120, 60).unwrap(), Pixmap::new(120, 60).unwrap());
+                body(&mut short, a, 14.0, &behind, &pal, 0.3, &[Layer { ..one }]);
+                body(&mut long, a, 14.0, &behind, &pal, 0.3, &[one, Layer { px: &clear, at: (0, 0), opacity: 1.0 }]);
+                assert!(short.data() == long.data());
+            }
+        }
     }
     #[test]
     fn a_body_is_round_and_shows_what_lies_on_it() {

@@ -93,17 +93,71 @@ fn restart_problem_devices(
         });
     }
     for device in broken {
-        report.run(
+        restart(
+            report,
             &format!("Restart {}", device.name),
-            "pnputil.exe",
-            &["/restart-device", &device.device_id],
+            &device.device_id,
         );
     }
+}
+
+#[cfg(windows)]
+fn restart(report: &mut FixReport, label: &str, device_id: &str) {
+    report.run(label, "pnputil.exe", &["/restart-device", device_id]);
+}
+
+/// Takes the device from its driver and gives it back.
+#[cfg(not(windows))]
+fn restart(report: &mut FixReport, label: &str, device_id: &str) {
+    let found = match device_id.split('\\').collect::<Vec<_>>()[..] {
+        ["PCI", slot] => Some(("pci", slot)),
+        ["USB", _, port] => Some(("usb", port)),
+        _ => None,
+    };
+    let safe = |at: &str| {
+        !at.is_empty()
+            && !at.contains("..")
+            && at
+                .chars()
+                .all(|letter| letter.is_ascii_alphanumeric() || ":.-".contains(letter))
+    };
+    let Some((bus, at)) = found.filter(|(_, at)| safe(at)) else {
+        report.steps.push(FixStep {
+            label: label.to_owned(),
+            ok: false,
+            detail: "This device can't be restarted.".into(),
+        });
+        return;
+    };
+    // `$1` and `$2` are read by the shell as plain texts.
+    const SCRIPT: &str = "d=$(readlink -f \"/sys/bus/$1/devices/$2/driver\") && echo \"$2\" > \"$d/unbind\" && sleep 1 && echo \"$2\" > \"$d/bind\"";
+    report.run(label, "pkexec", &["sh", "-c", SCRIPT, "sh", bus, at]);
 }
 
 /// Restarts the audio services and any audio device with an error.
 pub fn fix_no_sound(devices: &[DeviceDriver]) -> FixReport {
     let mut report = FixReport::new("Fix no sound");
+    #[cfg(not(windows))]
+    report.run(
+        "Restart PipeWire",
+        "systemctl",
+        &[
+            "--user",
+            "restart",
+            "pipewire.service",
+            "pipewire-pulse.service",
+            "wireplumber.service",
+        ],
+    );
+    #[cfg(windows)]
+    restart_windows_audio(&mut report);
+    restart_problem_devices(&mut report, devices, DriverCategory::Audio);
+    report.suggest_update = Some(DriverCategory::Audio);
+    report
+}
+
+#[cfg(windows)]
+fn restart_windows_audio(report: &mut FixReport) {
     // Stopping the endpoint builder also stops Windows Audio (/y).
     report.run(
         "Stop audio services",
@@ -116,19 +170,25 @@ pub fn fix_no_sound(devices: &[DeviceDriver]) -> FixReport {
         &["start", "AudioEndpointBuilder"],
     );
     report.run("Start Windows Audio", "net.exe", &["start", "Audiosrv"]);
-    restart_problem_devices(&mut report, devices, DriverCategory::Audio);
-    report.suggest_update = Some(DriverCategory::Audio);
-    report
 }
 
 /// Flushes DNS, resets Winsock and TCP/IP, restarts broken adapters.
 pub fn fix_network(devices: &[DeviceDriver]) -> FixReport {
     let mut report = FixReport::new("Fix network failure");
-    report.run("Flush DNS cache", "ipconfig.exe", &["/flushdns"]);
-    report.run("Reset Winsock", "netsh.exe", &["winsock", "reset"]);
-    report.run("Reset TCP/IP", "netsh.exe", &["int", "ip", "reset"]);
+    #[cfg(windows)]
+    {
+        report.run("Flush DNS cache", "ipconfig.exe", &["/flushdns"]);
+        report.run("Reset Winsock", "netsh.exe", &["winsock", "reset"]);
+        report.run("Reset TCP/IP", "netsh.exe", &["int", "ip", "reset"]);
+    }
+    #[cfg(not(windows))]
+    {
+        report.run("Flush DNS cache", "resolvectl", &["flush-caches"]);
+        report.run("Turn networking off", "nmcli", &["networking", "off"]);
+        report.run("Turn networking on", "nmcli", &["networking", "on"]);
+    }
     restart_problem_devices(&mut report, devices, DriverCategory::Network);
-    report.restart_recommended = true;
+    report.restart_recommended = cfg!(windows);
     report.suggest_update = Some(DriverCategory::Network);
     report
 }
@@ -136,11 +196,7 @@ pub fn fix_network(devices: &[DeviceDriver]) -> FixReport {
 /// Restarts one device (e.g. after an error).
 pub fn restart_device(device_id: &str) -> FixReport {
     let mut report = FixReport::new("Restart device");
-    report.run(
-        "Restart device",
-        "pnputil.exe",
-        &["/restart-device", device_id],
-    );
+    restart(&mut report, "Restart device", device_id);
     report
 }
 
@@ -148,10 +204,21 @@ pub fn restart_device(device_id: &str) -> FixReport {
 /// "Scan for hardware changes".
 pub fn rescan_devices() -> FixReport {
     let mut report = FixReport::new("Scan for hardware changes");
+    #[cfg(windows)]
     report.run(
         "Scan for hardware changes",
         "pnputil.exe",
         &["/scan-devices"],
+    );
+    #[cfg(not(windows))]
+    report.run(
+        "Scan for hardware changes",
+        "pkexec",
+        &[
+            "sh",
+            "-c",
+            "echo 1 > /sys/bus/pci/rescan && udevadm trigger",
+        ],
     );
     report
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Utility Updater: downloads, verifies and installs the newest release of
-//! Windows All-in-One Utility, then starts it again. See docs/utility-updater.md.
+//! GlassIsle, then starts it again. See docs/utility-updater.md.
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
@@ -233,7 +233,7 @@ fn wait_for_app(args: &Args, app_exe: &Path, handle: &Handle) -> Result<(), Stop
         if !engine::wait_for_pid(pid, 60_000) {
             return Err(Stop::new(
                 "The app is still running",
-                "Close Windows All-in-One Utility and run the updater again.",
+                "Close GlassIsle and run the updater again.",
                 false,
             ));
         }
@@ -244,7 +244,11 @@ fn wait_for_app(args: &Args, app_exe: &Path, handle: &Handle) -> Result<(), Stop
             return Err(Stop::new("Cancelled", "", false));
         }
         if !asked {
-            handle.working("Close the app to continue", "Close Windows All-in-One Utility (also from the tray icon). The update continues by itself.", None);
+            handle.working(
+                "Close the app to continue",
+                "Close GlassIsle (also from the tray icon). The update continues by itself.",
+                None,
+            );
             asked = true;
         }
         std::thread::sleep(Duration::from_millis(700));

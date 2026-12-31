@@ -251,12 +251,153 @@ pub fn shortcut_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// Registers the saved shortcut (and drops any earlier one).
 pub fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return plasma_keys::register(app, hotkey);
+    }
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
     shortcuts.register(hotkey).map_err(|error| {
         tracing::warn!(%error, hotkey, "could not register the overlay shortcut");
         format!("{hotkey} is already used by another app")
     })
+}
+
+/// The shortcut under Wayland, where only the desktop sees every key: Plasma
+/// keeps it, and shows it in its settings.
+#[cfg(target_os = "linux")]
+mod plasma_keys {
+    use std::sync::Once;
+
+    use tauri::AppHandle;
+    use zbus::blocking::{Connection, MessageIterator, Proxy};
+
+    const NAME: &str = "org.kde.kglobalaccel";
+    /// Component, action, and how both are called for people.
+    const ID: [&str; 4] = [
+        "glassisle-utility",
+        "overlay",
+        "GlassIsle",
+        "Overlay controls",
+    ];
+    /// Somebody is there who hears it, and what was saved before does not count.
+    const PRESENT_AND_NEW: u32 = 2 | 4;
+
+    /// As Qt numbers keys.
+    pub fn number(hotkey: &str) -> Option<i32> {
+        let mut parts: Vec<&str> = hotkey.split('+').map(str::trim).collect();
+        let key = parts.pop()?.to_uppercase();
+        let mut sum = 0;
+        for part in parts {
+            sum |= match part.to_lowercase().as_str() {
+                "shift" => 0x0200_0000,
+                "ctrl" | "control" | "cmdorctrl" | "commandorcontrol" => 0x0400_0000,
+                "alt" | "option" => 0x0800_0000,
+                "super" | "meta" | "cmd" | "command" | "win" => 0x1000_0000,
+                _ => return None,
+            };
+        }
+        let key = key
+            .strip_prefix("KEY")
+            .or_else(|| key.strip_prefix("DIGIT"))
+            .unwrap_or(&key);
+        let code = match (
+            key.len(),
+            key.strip_prefix('F').and_then(|n| n.parse::<i32>().ok()),
+        ) {
+            (1, _) => i32::from(key.as_bytes()[0]),
+            (_, Some(n @ 1..=35)) => 0x0100_0030 + n - 1,
+            _ => match key {
+                "SPACE" => 0x20,
+                "ESCAPE" => 0x0100_0000,
+                "TAB" => 0x0100_0001,
+                "BACKSPACE" => 0x0100_0003,
+                "ENTER" => 0x0100_0004,
+                "INSERT" => 0x0100_0006,
+                "DELETE" => 0x0100_0007,
+                "HOME" => 0x0100_0010,
+                "END" => 0x0100_0011,
+                "ARROWLEFT" | "LEFT" => 0x0100_0012,
+                "ARROWUP" | "UP" => 0x0100_0013,
+                "ARROWRIGHT" | "RIGHT" => 0x0100_0014,
+                "ARROWDOWN" | "DOWN" => 0x0100_0015,
+                "PAGEUP" => 0x0100_0016,
+                "PAGEDOWN" => 0x0100_0017,
+                _ => return None,
+            },
+        };
+        Some(sum | code)
+    }
+
+    pub fn register(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+        let key = number(hotkey).ok_or_else(|| format!("Plasma has no key for {hotkey}"))?;
+        let ask = || -> zbus::Result<Vec<i32>> {
+            let bus = Connection::session()?;
+            let accel = Proxy::new(&bus, NAME, "/kglobalaccel", "org.kde.KGlobalAccel")?;
+            accel.call_method("doRegister", &(&ID[..],))?;
+            let got = accel.call_method("setShortcut", &(&ID[..], &[key][..], PRESENT_AND_NEW))?;
+            got.body().deserialize()
+        };
+        let got = ask().map_err(|error| {
+            tracing::warn!(%error, hotkey, "could not register the overlay shortcut");
+            "Plasma did not take the shortcut".to_owned()
+        })?;
+        if !got.contains(&key) {
+            return Err(format!("{hotkey} is already used by another app"));
+        }
+        static LISTEN: Once = Once::new();
+        let app = app.clone();
+        LISTEN.call_once(|| {
+            let _ = std::thread::Builder::new()
+                .name("overlay-key".to_owned())
+                .spawn(move || {
+                    if let Err(error) = listen(&app) {
+                        tracing::warn!(%error, "the overlay shortcut is not heard");
+                    }
+                });
+        });
+        Ok(())
+    }
+
+    /// Nobody hears it until it is registered again.
+    pub fn pause() {
+        let _ = Connection::session().and_then(|bus| {
+            Proxy::new(&bus, NAME, "/kglobalaccel", "org.kde.KGlobalAccel")?
+                .call_method("setInactive", &(&ID[..],))
+        });
+    }
+
+    fn listen(app: &AppHandle) -> zbus::Result<()> {
+        let bus = Connection::session()?;
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.kde.kglobalaccel.Component")?
+            .member("globalShortcutPressed")?
+            .build();
+        for message in MessageIterator::for_match_rule(rule, &bus, Some(16))?.flatten() {
+            let ours = message
+                .body()
+                .deserialize::<(String, String, i64)>()
+                .is_ok_and(|(component, action, _)| component == ID[0] && action == ID[1]);
+            if ours {
+                super::toggle_panel(app);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn keys_have_the_numbers_of_qt() {
+            assert_eq!(super::number("Alt+W"), Some(0x0800_0057));
+            assert_eq!(super::number("Alt+F10"), Some(0x0900_0039));
+            assert_eq!(super::number("Ctrl+Shift+O"), Some(0x0600_004f));
+            let offered = crate::overlay::HOTKEYS;
+            assert!(offered.iter().all(|key| super::number(key).is_some()));
+            assert_eq!(super::number("Alt+Nothing"), None);
+        }
+    }
 }
 
 /// Primary monitor bounds in physical pixels.
@@ -281,6 +422,7 @@ fn pointer_monitor() -> Option<isize> {
 /// Starts or stops the watcher of the monitors: it runs while anything is on
 /// the screen or the Keyboard page is open. Opens no window and waits for
 /// nothing, so any thread may call it.
+#[cfg_attr(not(windows), allow(unused_variables))]
 pub fn watch_screens(app: &AppHandle) {
     #[cfg(windows)]
     {
@@ -535,6 +677,8 @@ pub async fn overlay_capture(
     active: bool,
 ) -> Result<(), String> {
     if active {
+        #[cfg(target_os = "linux")]
+        plasma_keys::pause();
         let _ = app.global_shortcut().unregister_all();
     } else {
         let _ = register_hotkey(&app, &store.get().hotkey);
