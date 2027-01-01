@@ -15,7 +15,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [1.8.0] - 2026-12-31
 
-The settings of the computer come into GlassIsle. **On Windows these pages are new and were not yet tried by hand on a Windows PC**: if one
+The settings of the computer come into GlassIsle. **On Windows every one of these pages was opened on a Windows Server 2022 virtual machine. Changing the settings on them was not tried yet, nor a PC with Windows 10 or 11**: if one
 of them does something odd, please open an issue.
 
 ### Added
