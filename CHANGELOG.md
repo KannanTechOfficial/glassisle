@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.1] - 2027-01-01
+
 ### Fixed
 
 - Linux: the search of the bar no longer blinks. Every answer of KWin's input method was taken for typing, which started the search

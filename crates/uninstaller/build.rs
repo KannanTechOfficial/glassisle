@@ -9,7 +9,7 @@ fn main() {
         let folder = std::env::var("CARGO_MANIFEST_DIR").unwrap();
         // For the tests, too: without it Windows can't even load them.
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{folder}\\app.manifest");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{folder}/app.manifest");
         // What Explorer, antivirus programs and a signature say about the program.
         let mut about = tauri_winres::WindowsResource::new();
         about
