@@ -37,6 +37,19 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Windows programs built on Linux
+
+`cargo-xwin` builds both programs for Windows without a Windows PC (it downloads Microsoft's libraries, under their licence):
+
+```sh
+rustup target add x86_64-pc-windows-msvc && rustup component add llvm-tools && cargo install --locked cargo-xwin
+cargo xwin build --release --target x86_64-pc-windows-msvc -p windows-all-in-one-utility --features custom-protocol
+(cd vendor/smooth && cargo xwin build --release --target x86_64-pc-windows-msvc -p smooth-shell --bin smooth)
+```
+
+`lld-link` (rustup's `rust-lld` under that name), `llvm-lib`, `llvm-rc` and `llvm-mt` as `mt.exe` have to be on the `PATH`.
+Build the frontend with `npm run build`, not `build:linux`.
+
 ## Debugging
 
 - **Logs:** `%LOCALAPPDATA%\WindowsAllInOneUtility\data\logs\utility.log` (rotating).

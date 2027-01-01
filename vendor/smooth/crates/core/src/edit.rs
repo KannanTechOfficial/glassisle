@@ -125,6 +125,40 @@ impl TextBox {
     pub fn end_preedit(&mut self) {
         self.preedit = None;
     }
+    /// What an input method has to say: how many bytes go before and after the caret, what is written, and what is not done
+    /// yet, with its cursor in bytes. `false`: nothing is different, which is what most of its answers say.
+    pub fn compose(&mut self, gone: (usize, usize), done: Option<String>, pre: Option<(String, usize)>) -> bool {
+        let was = self.clone();
+        self.end_preedit();
+        let many = |text: String, bytes: usize, back: bool| {
+            let mut left = bytes;
+            let take = |c: &char| {
+                let more = left > 0;
+                left = left.saturating_sub(c.len_utf8());
+                more
+            };
+            if back {
+                text.chars().rev().take_while(take).count()
+            } else {
+                text.chars().take_while(take).count()
+            }
+        };
+        let at = self.caret;
+        let (before, after) = (many(self.before(at), gone.0, true), many(self.text.chars().skip(at).collect(), gone.1, false));
+        if before + after > 0 {
+            self.place(at.saturating_sub(before), false);
+            self.place(at + after, true);
+            self.delete(Move::Left);
+        }
+        if let Some(s) = done {
+            self.commit_preedit(&s);
+        }
+        if let Some((s, cursor)) = pre {
+            let chars = s.get(..cursor).map_or(s.chars().count(), |b| b.chars().count());
+            self.set_preedit(&s, chars);
+        }
+        *self != was
+    }
     fn replace(&mut self, a: usize, b: usize, with: &str) {
         let tail: String = self.text.chars().skip(b).collect();
         self.text = self.before(a) + with + &tail;
@@ -219,6 +253,20 @@ impl TextBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_empty_answer_of_an_input_method_changes_nothing() {
+        let mut t = TextBox::new("rem");
+        assert!(!t.compose((0, 0), None, None));
+        assert!(!t.compose((0, 0), Some(String::new()), None));
+        assert!(t.compose((0, 0), Some("i".into()), None));
+        assert_eq!((t.text.as_str(), t.caret), ("remi", 4));
+        assert!(t.compose((0, 0), None, Some(("na".into(), 2))));
+        // The same once more is nothing new, and its end is.
+        assert!(!t.compose((0, 0), None, Some(("na".into(), 2))));
+        assert!(t.compose((0, 0), None, None));
+        assert!(t.compose((2, 0), None, None));
+        assert_eq!(t.text, "re");
+    }
     #[test]
     fn typing_and_deleting_polish() {
         let mut t = TextBox::default();

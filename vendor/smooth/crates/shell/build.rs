@@ -5,6 +5,11 @@ fn main() {
         return;
     }
     static_vcruntime::metabuild();
+    // Utility: a Windows Server without the Wireless LAN Service has no wlanapi.dll, and the program has to start there too.
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|e| e == "msvc") {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:wlanapi.dll");
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    }
     println!("cargo:rerun-if-changed=res");
     println!("cargo:rerun-if-env-changed=UTILITY_EDITION");
     let name = if std::env::var("UTILITY_EDITION").is_ok_and(|e| e == "store") { "Desktop Utility & Widgets" } else { "GlassIsle" };

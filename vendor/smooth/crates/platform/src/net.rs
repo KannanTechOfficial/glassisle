@@ -16,6 +16,7 @@ use windows::Foundation::TypedEventHandler;
 use windows::Networking::Connectivity::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::WiFi::*;
+use windows::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Registry::{RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET};
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -228,6 +229,9 @@ struct Wlan {
 impl Wlan {
     fn open() -> Option<Wlan> {
         unsafe {
+            // Utility: a Windows Server without the Wireless LAN Service has no `wlanapi.dll`. It is loaded only when it is
+            // first called (see the `build.rs` of the shell), and a call without it would end the program.
+            LoadLibraryExW(w!("wlanapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
             let (mut v, mut h) = (0, HANDLE::default());
             if WlanOpenHandle(2, None, &mut v, &mut h) != 0 {
                 return None;

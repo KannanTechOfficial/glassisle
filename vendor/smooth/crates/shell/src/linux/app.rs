@@ -2471,7 +2471,11 @@ impl App {
         }
         if f == Field::Search {
             let q = self.st.draft(Field::Search).trim().to_string();
-            self.st.results = if q.is_empty() { vec![] } else { search::results(&self.st, &q) };
+            // The files that still fit stay until those for the new words are there, so that the panel does not shrink
+            // and grow again with every letter.
+            let mut files = std::mem::take(&mut self.st.results);
+            files.retain(|h| q.chars().count() >= 2 && smooth_core::search::score(&q, &h.title).is_some());
+            self.st.results = search::refresh(&self.st, &q, &files);
             self.st.selected = 0;
             self.look_for_files(q);
         }

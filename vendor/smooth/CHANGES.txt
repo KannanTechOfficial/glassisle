@@ -360,3 +360,7 @@ Changes to Smooth 0.6.0 for GlassIsle (until 1.6.2: Windows All-in-One Utility)
   tools (linux/tools.rs).
 - Linux: games are started through MangoHud while the window with the tools counts their frames, and the process in front is in a
   file for it (platform/linux/frames.rs, apps.rs, linux/app.rs).
+- Linux: an answer of the input method that changes nothing no longer starts a search again, and the files of a search stay while
+  more is typed (core/edit.rs, linux/point.rs, linux/app.rs).
+- wlanapi.dll is loaded only when Wi-Fi is first used, so that the bar starts on a Windows Server without it (shell/build.rs,
+  platform/net.rs).

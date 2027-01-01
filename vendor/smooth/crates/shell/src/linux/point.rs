@@ -621,35 +621,10 @@ impl App {
     /// What an input method has to say: how many letters go before and after the caret, what is written, and what is not done yet.
     pub fn composed(&mut self, gone: (usize, usize), done: Option<String>, pre: Option<(String, usize)>, now: Instant) {
         let Some(f) = self.st.field else { return };
-        let t = self.st.drafts.entry(f).or_default();
-        t.end_preedit();
-        // They are counted in bytes.
-        let many = |text: String, bytes: usize, back: bool| {
-            let mut left = bytes;
-            let take = |c: &char| {
-                let more = left > 0;
-                left = left.saturating_sub(c.len_utf8());
-                more
-            };
-            if back {
-                text.chars().rev().take_while(take).count()
-            } else {
-                text.chars().take_while(take).count()
-            }
-        };
-        let at = t.caret;
-        let (before, after) = (many(t.before(at), gone.0, true), many(t.text.chars().skip(at).collect(), gone.1, false));
-        if before + after > 0 {
-            t.place(at.saturating_sub(before), false);
-            t.place(at + after, true);
-            t.delete(Move::Left);
-        }
-        if let Some(s) = done {
-            t.commit_preedit(&s);
-        }
-        if let Some((s, cursor)) = pre {
-            let chars = s.get(..cursor).map_or(s.chars().count(), |b| b.chars().count());
-            t.set_preedit(&s, chars);
+        // KWin answers every report of where the caret is. To take that for typing would start the search again, which
+        // drops the files, moves the caret and asks for the next answer: the panel would blink for as long as it is open.
+        if !self.st.drafts.entry(f).or_default().compose(gone, done, pre) {
+            return;
         }
         self.edited(f, now);
     }

@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: the search of the bar no longer blinks. Every answer of KWin's input method was taken for typing, which started the search
+  again, dropped the files and moved the panel, for as long as it was open.
+- Linux: files that were found stay while you type on, until those for the new words are there.
+- Windows: on a Windows Server without the Wireless LAN Service the app and the bar no longer stop with “wlanapi.dll was not found”.
+
 ## [1.8.0] - 2026-12-31
 
 The settings of the computer come into GlassIsle. **On Windows these pages are new and were not yet tried by hand on a Windows PC**: if one

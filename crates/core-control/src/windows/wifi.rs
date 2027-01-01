@@ -15,6 +15,7 @@ use windows_sys::Win32::NetworkManagement::WiFi::{
     WlanGetProfileList, WlanOpenHandle, WlanScan, WlanSetProfile, dot11_BSS_type_any,
     dot11_BSS_type_infrastructure, wlan_connection_mode_profile,
 };
+use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows_sys::core::GUID;
 
 use super::tools::{from_wide, wide};
@@ -57,8 +58,19 @@ unsafe fn items<T: Copy>(first: *const T, count: u32) -> Vec<T> {
     unsafe { std::slice::from_raw_parts(first, count as usize) }.to_vec()
 }
 
+/// A Windows Server without the Wireless LAN Service has no `wlanapi.dll`. The programs load it only when it is first
+/// called (see their `build.rs`), and a call without it would end them.
+fn there() -> bool {
+    let name = wide("wlanapi.dll");
+    // SAFETY: the name ends with a zero. Only the folder of Windows is looked into.
+    !unsafe { LoadLibraryExW(name.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_null()
+}
+
 impl Wifi {
     pub fn open() -> Option<Self> {
+        if !there() {
+            return None;
+        }
         let (mut handle, mut version) = (null_mut(), 0);
         // SAFETY: the list is read before it is freed; the handle is closed by `drop`.
         unsafe {
