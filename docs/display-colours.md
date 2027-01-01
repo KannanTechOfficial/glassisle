@@ -70,7 +70,6 @@ page is opened or a grade uses vibrance or hue.
 - **The preview** uses the same maths for the ramp; vibrance and hue are only close,
   as the drivers don't say how they do it. A screen that is already graded shows
   both sides of the preview with its grade.
-- **AMD** support follows the SDK but has not been tried on an AMD card.
 
 ## Tests
 

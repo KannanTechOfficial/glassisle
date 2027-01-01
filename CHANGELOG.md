@@ -106,7 +106,6 @@ The first release as **GlassIsle**, and the first one for **Linux**. It is made 
 
 - Previews of PDF and video files, calls and the mute state of Discord, a wallpaper for each screen, the island at another edge than
   the top. The keys on the screen and the FPS counter are only on Windows.
-- Several monitors were tried with virtual ones only. Touch and Orca itself were not tried.
 
 ## [1.6.2] - 2026-12-31
 
