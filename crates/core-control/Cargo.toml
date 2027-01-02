@@ -13,17 +13,17 @@ serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # The same version as in the plugins of the app.
-zbus = "5.19"
+zbus = "6.7"
 
 [target.'cfg(windows)'.dependencies]
 core-system = { path = "../core-system" }
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 winreg = "0.56"
 # The macro that describes an interface names it.
-windows-core = "0.62"
-windows = { version = "0.62", features = [
+windows-core = "0.101"
+windows = { version = "0.101", features = [
     "Devices_Bluetooth",
     "Devices_Enumeration",
     "Devices_Radios",
