@@ -21,7 +21,7 @@ serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 wmi = "0.18"
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Wdk_Graphics_Direct3D",
     "Win32_Foundation",
     "Win32_Security",
@@ -36,7 +36,7 @@ windows = { version = "0.62", features = [
 
 # The live frame-rate test draws real DirectX frames.
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",
