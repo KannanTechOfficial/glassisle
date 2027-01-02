@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "core-cleaner"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-model",
  "serde",
@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "core-color"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-system",
  "serde",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "core-control"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-system",
  "qrcode",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "core-drivers"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "base64 0.22.1",
  "core-model",
@@ -661,7 +661,7 @@ dependencies = [
 
 [[package]]
 name = "core-files"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "blake3",
  "core-model",
@@ -715,7 +715,7 @@ dependencies = [
 
 [[package]]
 name = "core-metrics"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-model",
  "nvml-wrapper",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "core-model"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "core-process"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "serde",
  "sysinfo",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "core-storage"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-model",
  "hmac",
@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "core-system"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-model",
  "serde",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "core-widgets"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-model",
  "core-system",
@@ -5342,7 +5342,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "utility-uninstaller"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-files",
  "core-model",
@@ -5355,7 +5355,7 @@ dependencies = [
 
 [[package]]
 name = "utility-updater"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "core-update",
  "static_vcruntime",
@@ -5820,7 +5820,7 @@ dependencies = [
 
 [[package]]
 name = "windows-all-in-one-utility"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "base64 0.22.1",
  "core-cleaner",

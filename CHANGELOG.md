@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.2] - 2027-01-02
+
+### Fixed
+
+- Linux: the empty places of a bar that was called back take no clicks any more. All of its row did, so that what was between two
+  islands could not be reached.
+
 ## [1.8.1] - 2027-01-01
 
 ### Fixed

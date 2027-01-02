@@ -297,19 +297,15 @@ impl App {
     pub fn undocked(&self) -> bool {
         !self.life.docked
     }
-    /// What belongs to a row that was called back, besides its islands: between them and at the edge the pointer is still on it.
+    /// What belongs to a row that was called back, besides its islands: the line at the edge the pointer came to. Between the
+    /// islands clicks go to the window below, and the moment the row waits before it leaves is enough to cross over.
     pub fn row(&self) -> Option<Rect> {
-        let (w, h, split) = (self.screen.0, self.screen.1, crate::layout::split(&self.st));
         if !self.life.called {
             return None;
         }
-        Some(match (split, self.life.low) {
-            // Beside the dock the window goes on.
-            (true, true) => rect(0.0, h - 6.0, w, 6.0),
-            (true, false) => rect(0.0, 0.0, w, crate::layout::HEAD_STRIP),
-            _ if self.above() => rect(0.0, 0.0, w, crate::layout::strip(&self.st)),
-            _ => rect(0.0, h - crate::layout::strip(&self.st), w, crate::layout::strip(&self.st)),
-        })
+        let split = crate::layout::split(&self.st);
+        let low = if split { self.life.low } else { !self.above() };
+        Some(edge_line(self.screen, split, low))
     }
     pub fn called(&mut self, on: bool, now: Instant) {
         if on {
@@ -929,6 +925,12 @@ fn awake_file() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("glassisle-awake"))
 }
 
+/// A thin line over all of a screen's width; a little higher beside the dock, below which the window goes on.
+fn edge_line((w, h): (f32, f32), split: bool, low: bool) -> Rect {
+    let high = if split && low { 6.0 } else { 2.0 };
+    rect(0.0, if low { h - high } else { 0.0 }, w, high)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -956,6 +958,14 @@ mod tests {
         assert_eq!(Side::of(true, false, false, true), Side::Pill);
         assert_eq!(Side::of(true, false, false, false), Side::Gone);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+    }
+    #[test]
+    fn a_called_row_takes_no_clicks_between_its_islands() {
+        for (split, low) in [(true, false), (true, true), (false, false), (false, true)] {
+            let r = edge_line((1920.0, 1080.0), split, low);
+            assert!(r.h <= 6.0, "the gaps belong to the window below: {split} {low}");
+            assert_eq!(if low { r.bottom() } else { r.y }, if low { 1080.0 } else { 0.0 });
+        }
     }
     #[test]
     fn a_hop_goes_up_and_comes_back_to_the_ground() {
